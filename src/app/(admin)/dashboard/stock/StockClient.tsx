@@ -1,228 +1,235 @@
 'use client'
 
-import { useState } from 'react'
-import { Plus, X, Package, AlertTriangle } from 'lucide-react'
-import { createClient } from '@/lib/supabase/client'
+import { useState, type FormEvent } from 'react'
+import { AlertTriangle, ClipboardCheck, Plus } from 'lucide-react'
+import { Modal } from '@/components/dashboard/Modal'
+import { formatCurrency } from '@/lib/utils'
+import { saveStockCount, saveStockItem } from './actions'
+import type { StockItem } from './stock'
+import styles from '../operations.module.css'
 
-interface StockItem {
-  id: string
-  name: string
-  category?: string
-  quantity: number
-  unit: string
-  value: number
-  alert_threshold?: number
-  is_active: boolean
+const EMPTY_FORM = { name: '', category: '', quantity: '', unit: 'قطعة', value: '', alertThreshold: '' }
+const FORM_FIELDS = [
+  { key: 'name', label: 'اسم المنتج', required: true, maxLength: 160 },
+  { key: 'category', label: 'الفئة', maxLength: 120 },
+  { key: 'quantity', label: 'الكمية', numeric: true },
+  { key: 'unit', label: 'الوحدة', required: true, maxLength: 30 },
+  { key: 'value', label: 'سعر الوحدة (ر.س)', numeric: true },
+  { key: 'alertThreshold', label: 'حد تنبيه انخفاض المخزون', numeric: true },
+] as const
+const formatQuantity = new Intl.NumberFormat('ar-SA', { maximumFractionDigits: 6 })
+
+type RowStatus = { kind: 'saving' | 'success' | 'error'; message: string }
+
+function quantityOf(item: StockItem) {
+  return Number(item.quantity ?? 0)
 }
 
-interface Props {
-  items: StockItem[]
-  tableExists: boolean
-  tenantId: string
+function isLow(item: StockItem) {
+  return item.alert_threshold !== null && quantityOf(item) > 0 && quantityOf(item) <= Number(item.alert_threshold)
 }
 
-const SQL_SETUP = `CREATE TABLE IF NOT EXISTS stock_items (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  tenant_id UUID NOT NULL,
-  name TEXT NOT NULL,
-  category TEXT,
-  quantity NUMERIC DEFAULT 0,
-  unit TEXT DEFAULT 'piece',
-  value NUMERIC DEFAULT 0,
-  alert_threshold NUMERIC,
-  is_active BOOLEAN DEFAULT true,
-  created_at TIMESTAMPTZ DEFAULT NOW()
-);`
-
-const p = '#C2847A'
-
-export function StockClient({ items: initial, tableExists, tenantId }: Props) {
-  const [items, setItems] = useState<StockItem[]>(initial)
-  const [showForm, setShowForm] = useState(false)
-  const [showSetup, setShowSetup] = useState(!tableExists)
+export function StockClient({ items: initial, loadFailed }: { items: StockItem[]; loadFailed: boolean }) {
+  const [items, setItems] = useState(initial)
+  const [form, setForm] = useState(EMPTY_FORM)
+  const [formId, setFormId] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
-  const [form, setForm] = useState({ name: '', category: '', quantity: '', unit: 'قطعة', value: '', alert_threshold: '' })
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [countMode, setCountMode] = useState(false)
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [rowStatus, setRowStatus] = useState<Record<string, RowStatus | undefined>>({})
+  const [search, setSearch] = useState('')
 
-  async function handleSubmit() {
-    if (!form.name) return
+  const totalValue = items.reduce((sum, item) => sum + Number(item.value) * quantityOf(item), 0)
+  const lowStock = items.filter(isLow).length
+  const outOfStock = items.filter(item => quantityOf(item) === 0).length
+  const searchText = search.trim().toLocaleLowerCase('ar')
+  const countedItems = items.filter(item => item.name.toLocaleLowerCase('ar').includes(searchText)
+    || item.category?.toLocaleLowerCase('ar').includes(searchText))
+
+  function openForm() {
+    setForm(EMPTY_FORM)
+    setError('')
+    setNotice('')
+    setFormId(crypto.randomUUID())
+  }
+
+  function closeForm() {
+    if (!loading) setFormId(null)
+  }
+
+  function replaceItem(item: StockItem) {
+    setItems(previous => previous.map(row => row.id === item.id ? item : row))
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!formId || loading) return
     setLoading(true)
+    setError('')
     try {
-      const supabase = createClient()
-      const { data, error } = await supabase.from('stock_items').insert({
-        tenant_id: tenantId,
-        name: form.name,
-        category: form.category || null,
-        quantity: parseFloat(form.quantity) || 0,
-        unit: form.unit,
-        value: parseFloat(form.value) || 0,
-        alert_threshold: form.alert_threshold ? parseFloat(form.alert_threshold) : null,
-        is_active: true,
-      }).select().single()
-
-      if (!error && data) {
-        setItems(prev => [...prev, data as StockItem].sort((a, b) => a.name.localeCompare(b.name)))
-        setShowForm(false)
-        setForm({ name: '', category: '', quantity: '', unit: 'قطعة', value: '', alert_threshold: '' })
+      const result = await saveStockItem({
+        id: formId, name: form.name, category: form.category, unit: form.unit,
+        quantity: Number(form.quantity), value: Number(form.value),
+        alertThreshold: form.alertThreshold === '' ? null : Number(form.alertThreshold),
+      })
+      if ('error' in result) {
+        setError(result.error)
+        return
       }
+      setItems(previous => [...previous.filter(item => item.id !== result.item.id), result.item]
+        .sort((a, b) => a.name.localeCompare(b.name, 'ar')))
+      setFormId(null)
+      setNotice('تم حفظ المنتج.')
+    } catch {
+      setError('تعذّر الاتصال لحفظ المنتج. حاول مرة أخرى.')
     } finally {
       setLoading(false)
     }
   }
 
-  async function updateQty(id: string, delta: number) {
-    const item = items.find(i => i.id === id)
-    if (!item) return
-    const newQty = Math.max(0, item.quantity + delta)
-    const supabase = createClient()
-    await supabase.from('stock_items').update({ quantity: newQty }).eq('id', id)
-    setItems(prev => prev.map(i => i.id === id ? { ...i, quantity: newQty } : i))
+  async function changeQuantity(item: StockItem, counted: number, stocktake = false) {
+    if (rowStatus[item.id]?.kind === 'saving') return
+    setRowStatus(previous => ({ ...previous, [item.id]: { kind: 'saving', message: 'جارٍ الحفظ…' } }))
+    try {
+      const result = await saveStockCount({ id: item.id, expected: item.quantity === null ? null : quantityOf(item), counted })
+      if ('error' in result) {
+        if (result.current) replaceItem(result.current)
+        setRowStatus(previous => ({ ...previous, [item.id]: { kind: 'error', message: result.error } }))
+        return
+      }
+      replaceItem(result.item)
+      if (stocktake) setDrafts(previous => ({ ...previous, [item.id]: '' }))
+      setRowStatus(previous => ({ ...previous, [item.id]: { kind: 'success', message: 'تم حفظ الكمية.' } }))
+    } catch {
+      setRowStatus(previous => ({ ...previous, [item.id]: { kind: 'error', message: 'تعذّر الاتصال لحفظ الكمية. حاول مرة أخرى.' } }))
+    }
   }
 
-  const totalValue = items.reduce((s, i) => s + Number(i.value) * Number(i.quantity), 0)
-  const lowStock = items.filter(i => i.alert_threshold && Number(i.quantity) <= Number(i.alert_threshold))
-  const outOfStock = items.filter(i => Number(i.quantity) === 0)
-
-  if (showSetup) {
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
-            <div style={{ width: 20, height: 1, background: p }} />
-            <span style={{ color: p, fontSize: 10, fontWeight: 800, letterSpacing: '0.15em' }}>STOCK</span>
-          </div>
-          <h1 style={{ fontSize: 28, fontWeight: 900, color: '#1a0f0a', margin: 0, letterSpacing: '-0.02em' }}>المخزون</h1>
-        </div>
-        <div style={{ backgroundColor: '#fff', border: '1px solid rgba(26,15,10,0.08)', borderRadius: 4, padding: 32 }}>
-          <div style={{ textAlign: 'center', marginBottom: 24 }}>
-            <Package size={40} style={{ margin: '0 auto 12px', color: p, opacity: 0.4 }} />
-            <h2 style={{ fontSize: 18, fontWeight: 800, color: '#1a0f0a', margin: '0 0 8px' }}>إعداد جدول المخزون</h2>
-            <p style={{ color: '#a89080', fontSize: 13, margin: 0 }}>لاستخدام هذه الصفحة، قم بتشغيل هذا الـ SQL في Supabase Dashboard</p>
-          </div>
-          <pre style={{ background: '#1a0f0a', color: '#faf8f5', borderRadius: 8, padding: 20, fontSize: 12, overflowX: 'auto', lineHeight: 1.6, fontFamily: 'monospace', marginBottom: 16 }}>
-            {SQL_SETUP}
-          </pre>
-          <div style={{ display: 'flex', justifyContent: 'center', gap: 8 }}>
-            <button onClick={() => navigator.clipboard.writeText(SQL_SETUP)} style={{ padding: '10px 24px', borderRadius: 999, border: 'none', backgroundColor: p, color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
-              نسخ SQL
-            </button>
-            <button onClick={() => setShowSetup(false)} style={{ padding: '10px 24px', borderRadius: 999, border: '1px solid rgba(26,15,10,0.1)', backgroundColor: '#fff', color: '#1a0f0a', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
-              لقد قمت بتشغيله
-            </button>
-          </div>
-        </div>
-      </div>
-    )
+  function statusMessage(id: string) {
+    const status = rowStatus[id]
+    if (!status) return null
+    return <small role={status.kind === 'error' ? 'alert' : 'status'} className={status.kind === 'error' ? styles.error : styles.muted}>{status.message}</small>
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between' }}>
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
-            <div style={{ width: 20, height: 1, background: p }} />
-            <span style={{ color: p, fontSize: 10, fontWeight: 800, letterSpacing: '0.15em' }}>STOCK</span>
-          </div>
-          <h1 style={{ fontSize: 28, fontWeight: 900, color: '#1a0f0a', margin: 0, letterSpacing: '-0.02em' }}>المخزون</h1>
+    <div className={styles.page}>
+      <header className={styles.heading}>
+        <div><p className={styles.eyebrow}>STOCK</p><h1>المخزون</h1></div>
+        <div className={styles.controls}>
+          <button type="button" className={styles.secondary} onClick={() => setCountMode(!countMode)} disabled={loadFailed}>
+            <ClipboardCheck size={16} aria-hidden="true" />{countMode ? 'العودة للمخزون' : 'جرد المخزون'}
+          </button>
+          <button type="button" className={styles.primary} onClick={openForm} disabled={loadFailed}><Plus size={15} aria-hidden="true" />منتج جديد</button>
         </div>
-        <button onClick={() => setShowForm(true)} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 20px', borderRadius: 999, border: 'none', backgroundColor: '#1a0f0a', color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
-          <Plus size={14} /> منتج جديد
-        </button>
-      </div>
+      </header>
 
-      {/* Stats */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 1, border: '1px solid rgba(26,15,10,0.08)', borderRadius: 4, overflow: 'hidden' }}>
-        {[
-          { label: 'قيمة المخزون', value: `${totalValue.toFixed(2)} ر.س`, color: '#1a0f0a' },
-          { label: 'ينفد قريباً', value: lowStock.length, color: '#d97706' },
-          { label: 'نفد من المخزون', value: outOfStock.length, color: '#dc2626' },
-          { label: 'إجمالي الأصناف', value: items.length, color: '#1a0f0a' },
-        ].map((s, i) => (
-          <div key={i} style={{ backgroundColor: '#fff', padding: 20, borderLeft: i < 3 ? '1px solid rgba(26,15,10,0.06)' : 'none' }}>
-            <p style={{ fontSize: 11, color: '#a89080', margin: 0, fontWeight: 700 }}>{s.label}</p>
-            <p style={{ fontSize: 20, fontWeight: 900, color: s.color, margin: '6px 0 0', letterSpacing: '-0.02em' }}>{s.value}</p>
-          </div>
-        ))}
-      </div>
-
-      {/* Add form */}
-      {showForm && (
-        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(26,15,10,0.3)', zIndex: 50, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <div style={{ backgroundColor: '#fff', borderRadius: 8, padding: 28, width: 440, border: '1px solid rgba(26,15,10,0.08)', boxShadow: '0 20px 60px rgba(26,15,10,0.15)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
-              <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: '#1a0f0a' }}>منتج جديد</h2>
-              <button onClick={() => setShowForm(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#a89080' }}><X size={18} /></button>
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {[
-                { label: 'اسم المنتج *', key: 'name', type: 'text' },
-                { label: 'الفئة', key: 'category', type: 'text' },
-                { label: 'الكمية', key: 'quantity', type: 'number' },
-                { label: 'الوحدة', key: 'unit', type: 'text' },
-                { label: 'سعر الوحدة (ر.س)', key: 'value', type: 'number' },
-                { label: 'تنبيه عند الوصول إلى', key: 'alert_threshold', type: 'number' },
-              ].map(field => (
-                <div key={field.key}>
-                  <label style={{ fontSize: 11, fontWeight: 700, color: '#a89080', display: 'block', marginBottom: 4 }}>{field.label}</label>
-                  <input
-                    type={field.type}
-                    value={form[field.key as keyof typeof form]}
-                    onChange={e => setForm(f => ({ ...f, [field.key]: e.target.value }))}
-                    style={{ width: '100%', padding: '9px 10px', borderRadius: 8, border: '1px solid rgba(26,15,10,0.1)', backgroundColor: '#faf8f5', fontSize: 13, fontFamily: 'inherit', outline: 'none', boxSizing: 'border-box' }}
-                  />
+      {loadFailed ? <p role="alert" className={styles.error}>تعذّر تحميل المخزون. حدّث الصفحة للمحاولة مرة أخرى.</p> : (
+        <>
+          <dl className={styles.stats}>
+            <div><dt>قيمة المخزون</dt><dd>{formatCurrency(totalValue)}</dd></div>
+            <div><dt>ينفد قريبًا</dt><dd>{lowStock}</dd></div>
+            <div><dt>نفد من المخزون</dt><dd>{outOfStock}</dd></div>
+            <div><dt>إجمالي الأصناف</dt><dd>{items.length}</dd></div>
+          </dl>
+          {notice && <p role="status" className={styles.success}>{notice}</p>}
+          {countMode ? (
+            <section className={styles.page} aria-labelledby="stocktake-title">
+              <header className={styles.heading}>
+                <div>
+                  <h2 id="stocktake-title" style={{ margin: '0 0 5px', fontWeight: 800 }}>جرد المخزون</h2>
+                  <p className={styles.countIntro}>أدخل الكمية الفعلية لكل صنف، ثم اضغط حفظ بجواره.</p>
                 </div>
-              ))}
-              <div style={{ display: 'flex', gap: 8, paddingTop: 4 }}>
-                <button onClick={handleSubmit} disabled={loading} style={{ flex: 1, padding: '11px 0', borderRadius: 999, border: 'none', backgroundColor: '#1a0f0a', color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
-                  {loading ? 'جارٍ الحفظ...' : 'حفظ'}
-                </button>
-                <button onClick={() => setShowForm(false)} style={{ flex: 1, padding: '11px 0', borderRadius: 999, border: '1px solid rgba(26,15,10,0.1)', backgroundColor: '#fff', color: '#1a0f0a', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
-                  إلغاء
-                </button>
+                {items.length > 0 && <input type="search" aria-label="ابحث عن صنف" placeholder="ابحث عن صنف" className={styles.field} style={{ maxWidth: 240 }} value={search} onChange={event => setSearch(event.target.value)} />}
+              </header>
+              <div className={styles.table}>
+                {countedItems.length === 0 ? <p className={styles.empty}>{items.length ? 'لا توجد أصناف مطابقة للبحث.' : 'أضف منتجًا لبدء الجرد.'}</p> : (
+                  <table>
+                    <thead><tr>{['الصنف', 'الكمية المسجّلة', 'الكمية الفعلية', 'الفرق', 'الحفظ'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+                    <tbody>
+                      {countedItems.map(item => {
+                        const draft = drafts[item.id] ?? ''
+                        const counted = Number(draft)
+                        const valid = draft !== '' && Number.isFinite(counted) && counted >= 0 && counted <= 1_000_000_000
+                        const difference = counted - quantityOf(item)
+                        const saving = rowStatus[item.id]?.kind === 'saving'
+                        return (
+                          <tr key={item.id}>
+                            <td>{item.name}{item.unit && <small>{item.unit}</small>}</td>
+                            <td>{formatQuantity.format(quantityOf(item))}</td>
+                            <td>
+                              <input type="number" inputMode="decimal" min="0" max="1000000000" step="any" disabled={saving}
+                                aria-label={`الكمية الفعلية لـ ${item.name}`} className={`${styles.field} ${styles.countField}`} value={draft}
+                                onChange={event => {
+                                  setDrafts(previous => ({ ...previous, [item.id]: event.target.value }))
+                                  setRowStatus(previous => ({ ...previous, [item.id]: undefined }))
+                                }}
+                                onKeyDown={event => { if (event.key === 'Enter' && valid) void changeQuantity(item, counted, true) }} />
+                            </td>
+                            <td><bdi>{valid ? `${difference > 0 ? '+' : ''}${formatQuantity.format(difference)}` : '—'}</bdi></td>
+                            <td>
+                              <button type="button" aria-label={`حفظ جرد ${item.name}`} className={styles.primary} disabled={!valid || saving}
+                                onClick={() => void changeQuantity(item, counted, true)}>حفظ</button>
+                              {statusMessage(item.id)}
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                )}
               </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Item Grid */}
-      {items.length === 0 ? (
-        <div style={{ backgroundColor: '#fff', border: '1px solid rgba(26,15,10,0.08)', borderRadius: 4, padding: '48px 0', textAlign: 'center', color: '#a89080' }}>
-          <Package size={36} style={{ margin: '0 auto 8px', opacity: 0.2 }} />
-          <p style={{ margin: 0, fontSize: 13 }}>لا توجد منتجات في المخزون</p>
-        </div>
-      ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 10 }}>
-          {items.map(item => {
-            const isLow = item.alert_threshold && Number(item.quantity) <= Number(item.alert_threshold)
-            const isOut = Number(item.quantity) === 0
-            return (
-              <div key={item.id} style={{
-                backgroundColor: '#fff', border: `1px solid ${isOut ? '#fecaca' : isLow ? '#fde68a' : 'rgba(26,15,10,0.08)'}`,
-                borderRadius: 4, padding: 16,
-              }}>
-                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 8 }}>
-                  <div>
-                    <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color: '#1a0f0a' }}>{item.name}</p>
-                    {item.category && <p style={{ margin: '2px 0 0', fontSize: 11, color: '#a89080' }}>{item.category}</p>}
-                  </div>
-                  {(isLow || isOut) && <AlertTriangle size={14} style={{ color: isOut ? '#dc2626' : '#d97706', flexShrink: 0 }} />}
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <button onClick={() => updateQty(item.id, -1)} style={{ width: 26, height: 26, borderRadius: 999, border: '1px solid rgba(26,15,10,0.1)', backgroundColor: '#faf8f5', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14 }}>−</button>
-                    <span style={{ fontSize: 16, fontWeight: 900, color: isOut ? '#dc2626' : '#1a0f0a', minWidth: 24, textAlign: 'center' }}>{item.quantity}</span>
-                    <button onClick={() => updateQty(item.id, 1)} style={{ width: 26, height: 26, borderRadius: 999, border: 'none', backgroundColor: p, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, color: '#fff' }}>+</button>
-                  </div>
-                  <div style={{ textAlign: 'left' }}>
-                    <p style={{ margin: 0, fontSize: 10, color: '#a89080' }}>{item.unit}</p>
-                    <p style={{ margin: 0, fontSize: 12, fontWeight: 700, color: '#6b5040' }}>{Number(item.value).toFixed(0)} ر.س</p>
-                  </div>
-                </div>
+            </section>
+          ) : (
+            items.length === 0 ? <p className={styles.empty}>لا توجد منتجات في المخزون</p> : (
+              <div className={styles.inventory}>
+                {items.map(item => {
+                  const qty = quantityOf(item)
+                  const saving = rowStatus[item.id]?.kind === 'saving'
+                  return (
+                    <article key={item.id} className={styles.card}>
+                      <header className={styles.cardHead}>
+                        <div><h2>{item.name}</h2>{item.category && <p className={styles.muted}>{item.category}</p>}</div>
+                        {(qty === 0 || isLow(item)) && <AlertTriangle size={16} color={qty === 0 ? '#ae3126' : '#9d5b12'} aria-label={qty === 0 ? 'نفد من المخزون' : 'ينفد قريبًا'} />}
+                      </header>
+                      <div className={styles.cardFooter}>
+                        <div className={styles.controls}>
+                          <button type="button" aria-label={`إنقاص كمية ${item.name}`} disabled={qty === 0 || saving} onClick={() => void changeQuantity(item, Math.max(0, qty - 1))}>−</button>
+                          <strong>{formatQuantity.format(qty)}</strong>
+                          <button type="button" aria-label={`زيادة كمية ${item.name}`} disabled={saving} onClick={() => void changeQuantity(item, qty + 1)}>+</button>
+                        </div>
+                        <span className={styles.muted}>{item.unit || 'قطعة'} · {formatCurrency(Number(item.value))}</span>
+                      </div>
+                      {statusMessage(item.id)}
+                    </article>
+                  )
+                })}
               </div>
             )
-          })}
-        </div>
+          )}
+        </>
+      )}
+
+      {formId && (
+        <Modal title="منتج جديد" onClose={closeForm}>
+          <form className={styles.form} onSubmit={handleSubmit} aria-busy={loading}>
+            {FORM_FIELDS.map(field => (
+              <label key={field.key}>{field.label}
+                <input className={styles.field} disabled={loading} value={form[field.key]}
+                  {...('numeric' in field
+                    ? { type: 'number', inputMode: 'decimal' as const, min: '0', max: '1000000000', step: 'any' }
+                    : { type: 'text', required: 'required' in field, maxLength: field.maxLength })}
+                  onChange={event => setForm({ ...form, [field.key]: event.target.value })} />
+              </label>
+            ))}
+            {error && <p role="alert" className={styles.error}>{error}</p>}
+            <div className={styles.formButtons}>
+              <button type="submit" className={styles.primary} disabled={loading}>{loading ? 'جارٍ الحفظ…' : 'حفظ'}</button>
+              <button type="button" className={styles.secondary} onClick={closeForm} disabled={loading}>إلغاء</button>
+            </div>
+          </form>
+        </Modal>
       )}
     </div>
   )
