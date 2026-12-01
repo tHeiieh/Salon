@@ -24,7 +24,7 @@ export function getStaffJob(specializations: string[] | null | undefined): Staff
 export function setStaffJob(specializations: string[] | null | undefined, job: StaffJob): string[] | null {
   const entries = (specializations ?? []).filter(value => !value.startsWith(JOB_PREFIX))
   if (job !== 'specialist') entries.push(JOB_PREFIX + job)
-  return entries.length ? entries : null
+  return entries.length || specializations ? entries : null
 }
 
 export const BOOKABLE_STAFF_FILTER = 'specializations.is.null,specializations.not.ov.{' + nonBookableTags.join(',') + '}'
