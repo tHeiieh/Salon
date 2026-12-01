@@ -1,8 +1,10 @@
 'use client'
 
 import { useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { createBrowserClient } from '@supabase/ssr'
 import { Palette, Save, CheckCircle } from 'lucide-react'
+import type { TenantProfile } from '@/types'
 
 const COLOR_PRESETS = [
   { name: 'وردي ذهبي (افتراضي)', primary: '#b06b7a', secondary: '#c9a84c', accent: '#d4a853' },
@@ -15,21 +17,23 @@ const COLOR_PRESETS = [
 
 interface Props {
   tenantId: string
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  initialData: any
+  initialData: TenantProfile | null
 }
 
 export function BrandingForm({ tenantId, initialData }: Props) {
+  const router = useRouter()
   const [loading, setLoading] = useState(false)
   const [saved, setSaved] = useState(false)
+  const [error, setError] = useState('')
   const [form, setForm] = useState({
-    salon_name: initialData?.salon_name || '',
-    tagline_ar: initialData?.tagline_ar || '',
+    name_ar: initialData?.name_ar || '',
+    name_en: initialData?.name_en || '',
+    description_ar: initialData?.description_ar || '',
     primary_color: initialData?.primary_color || '#b06b7a',
     secondary_color: initialData?.secondary_color || '#c9a84c',
     accent_color: initialData?.accent_color || '#d4a853',
-    whatsapp_number: initialData?.whatsapp_number || '',
-    instagram_handle: initialData?.instagram_handle || '',
+    whatsapp: initialData?.whatsapp || '',
+    instagram: initialData?.instagram || '',
   })
 
   const supabase = createBrowserClient(
@@ -38,18 +42,29 @@ export function BrandingForm({ tenantId, initialData }: Props) {
   )
 
   async function save() {
-    setLoading(true)
     setSaved(false)
-    await supabase.from('tenant_profiles').update({
-      salon_name: form.salon_name,
-      tagline_ar: form.tagline_ar,
-      primary_color: form.primary_color,
-      secondary_color: form.secondary_color,
-      accent_color: form.accent_color,
-      whatsapp_number: form.whatsapp_number,
-      instagram_handle: form.instagram_handle,
+    setError('')
+    const nameAr = form.name_ar.trim()
+    if (!nameAr) {
+      setError('اكتبي اسم الصالون بالعربي.')
+      return
+    }
+
+    setLoading(true)
+    const { error: saveError } = await supabase.from('tenant_profiles').update({
+      ...form,
+      name_ar: nameAr,
+      name_en: form.name_en.trim() || nameAr,
     }).eq('tenant_id', tenantId)
+      .select('tenant_id')
+      .single()
     setLoading(false)
+    if (saveError) {
+      setError('تعذّر حفظ بيانات الصالون. حاولي مرة أخرى.')
+      return
+    }
+
+    router.refresh()
     setSaved(true)
     setTimeout(() => setSaved(false), 3000)
   }
@@ -72,16 +87,18 @@ export function BrandingForm({ tenantId, initialData }: Props) {
         <h2 style={{ fontSize: 15, fontWeight: 600, color: '#1a1a1a', marginBottom: 16 }}>بيانات الصالون</h2>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           {[
-            { key: 'salon_name', label: 'اسم الصالون', placeholder: 'صالون لوكس', dir: 'rtl' as const },
-            { key: 'tagline_ar', label: 'الشعار (Tagline)', placeholder: 'جمالك، لحظتك', dir: 'rtl' as const },
-            { key: 'whatsapp_number', label: 'رقم واتساب', placeholder: '966501234567', dir: 'ltr' as const },
-            { key: 'instagram_handle', label: 'حساب انستغرام', placeholder: '@luxesalon', dir: 'ltr' as const },
+            { key: 'name_ar', label: 'اسم الصالون', dir: 'rtl' },
+            { key: 'name_en', label: 'اسم الصالون بالإنجليزي', dir: 'ltr' },
+            { key: 'description_ar', label: 'وصف الصالون', dir: 'rtl' },
+            { key: 'whatsapp', label: 'رقم واتساب', placeholder: '966501234567', dir: 'ltr' },
+            { key: 'instagram', label: 'حساب إنستغرام', dir: 'ltr' },
           ].map(({ key, label, placeholder, dir }) => (
             <div key={key}>
-              <label style={{ fontSize: 13, fontWeight: 500, color: '#333', display: 'block', marginBottom: 6 }}>
+              <label htmlFor={key} style={{ fontSize: 13, fontWeight: 500, color: '#333', display: 'block', marginBottom: 6 }}>
                 {label}
               </label>
               <input
+                id={key}
                 style={inputStyle}
                 value={form[key as keyof typeof form]}
                 onChange={e => setForm(f => ({ ...f, [key]: e.target.value }))}
@@ -169,6 +186,7 @@ export function BrandingForm({ tenantId, initialData }: Props) {
         </div>
       </div>
 
+      {error && <p role="alert" style={{ color: '#9f2525', margin: 0 }}>{error}</p>}
       <button
         onClick={save}
         disabled={loading}

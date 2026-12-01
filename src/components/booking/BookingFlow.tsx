@@ -118,7 +118,13 @@ export function BookingFlow({ tenant, displayWord, initialServices, allCategorie
             <Image src="/media/salon-cover.avif" alt="" fill sizes="(min-width: 1280px) 440px, 34vw" priority />
             <div className={styles.posterText}>
               <span>خدمات الصالون في منزلك</span>
-              <strong aria-hidden="true" dir="auto">{displayWord}</strong>
+              <strong
+                aria-hidden="true"
+                className={displayWord.length > 6 ? styles.posterWordLong : undefined}
+                dir="auto"
+              >
+                {displayWord}
+              </strong>
             </div>
           </div>
           {bookingState.selectedServices.length > 0 && (

@@ -169,12 +169,15 @@ export function SalonLandingPage({ tenant, displayWord, categories, employees }:
           pointerEvents: 'none',
         }}>
           <span className="groovy-font hero-word" dir="auto" style={{
-            fontSize: 'clamp(68px, 18vw, 220px)',
+            fontSize: displayWord.length > 6 ? 'clamp(32px, 10vw, 152px)' : 'clamp(68px, 18vw, 220px)',
             fontWeight: 900,
             color: 'transparent',
             WebkitTextStroke: '2px rgba(255,255,255,0.7)',
-            lineHeight: 0.85,
+            lineHeight: displayWord.length > 6 ? 1.15 : 0.85,
             letterSpacing: '-0.03em',
+            maxWidth: '94%',
+            textAlign: 'center',
+            textWrap: 'balance',
             userSelect: 'none',
           }}>
             {displayWord}

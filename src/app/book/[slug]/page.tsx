@@ -39,7 +39,7 @@ export default async function BookPage({ params }: Props) {
   return (
     <SalonLandingPage
       tenant={tenant}
-      displayWord={slug === 'luxe' ? 'LUXE' : 'جمال'}
+      displayWord={slug === 'luxe' ? tenant.name_ar : 'جمال'}
       categories={(categories as ServiceCategory[]) || []}
       employees={(employees as unknown as Employee[]) || []}
     />
