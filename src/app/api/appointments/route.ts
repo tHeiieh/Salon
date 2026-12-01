@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient as createAdminClient } from '@supabase/supabase-js'
 import { checkSlotAvailability } from '@/lib/scheduling'
+import { BOOKABLE_STAFF_FILTER } from '@/lib/staff-jobs'
 import { calculateVAT, calculateEndTime, formatPhoneSA, VAT_RATE } from '@/lib/utils'
 import { z } from 'zod'
 
@@ -135,6 +136,7 @@ export async function POST(req: NextRequest) {
         .select('id, travel_buffer_minutes, employee_services(service_id)')
         .eq('tenant_id', data.tenantId)
         .eq('is_active', true)
+        .or(BOOKABLE_STAFF_FILTER)
 
       for (const emp of (employees || [])) {
         const empServiceIds = emp.employee_services.map((es: { service_id: string }) => es.service_id)

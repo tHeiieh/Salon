@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
+import { BOOKABLE_STAFF_FILTER } from '@/lib/staff-jobs'
 
 function getAdminClient() {
   return createClient(
@@ -17,7 +18,7 @@ export async function GET(req: NextRequest) {
   const supabase = getAdminClient()
 
   const [empRes, schedRes, svcRes, empSvcRes, catRes] = await Promise.all([
-    supabase.from('employees').select('id, name_ar, is_active').eq('tenant_id', tenantId),
+    supabase.from('employees').select('id, name_ar, is_active').eq('tenant_id', tenantId).or(BOOKABLE_STAFF_FILTER),
     supabase.from('employee_schedules').select('employee_id, day_of_week, is_working, start_time, end_time').eq('tenant_id', tenantId).order('employee_id').order('day_of_week'),
     supabase.from('services').select('id, name_ar, category_id, is_active').eq('tenant_id', tenantId),
     supabase.from('employee_services').select('employee_id, service_id').eq('tenant_id', tenantId),

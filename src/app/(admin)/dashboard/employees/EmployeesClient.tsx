@@ -1,277 +1,175 @@
 'use client'
 
-import { useState, useTransition } from 'react'
-import { useRouter } from 'next/navigation'
-import { Phone, Plus, Pencil, Trash2 } from 'lucide-react'
-import Image from 'next/image'
-import { Modal, inputStyle, labelStyle, FormActions } from '@/components/dashboard/Modal'
-import { addEmployee, updateEmployee, deleteEmployee } from './actions'
+import { useState, useTransition, type FormEvent } from 'react'
+import { Pencil, Plus, Trash2 } from 'lucide-react'
+import { Modal, FormActions } from '@/components/dashboard/Modal'
+import { STAFF_JOBS, STAFF_JOB_KEYS, type StaffJob } from '@/lib/staff-jobs'
+import { saveEmployee, deleteEmployee } from './actions'
+import styles from '../operations.module.css'
 
-const DAYS_AR = ['ح', 'ن', 'ث', 'ع', 'خ', 'ج', 'س']
-const DAYS_FULL = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت']
+const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت']
+const EMPTY_FORM = { name_ar: '', name_en: '', phone: '', job: 'specialist' as StaffJob, is_active: true }
 
-type Employee = {
+export type TeamEmployee = {
   id: string
-  name_ar: string
-  name_en: string
-  photo_url?: string
-  phone?: string
-  is_active: boolean
-  specializations?: string[]
-  travel_buffer_minutes: number
-  schedules: Array<{ day_of_week: number; is_working: boolean; start_time: string; end_time: string }>
-  services: Array<{ service: { name_ar: string }[] }>
+  name_en: string | null
+  phone: string | null
+  schedules: { day_of_week: number; is_working: boolean }[] | null
 }
 
-type FormState = { name_ar: string; name_en: string; phone: string; is_active: boolean }
-const emptyForm: FormState = { name_ar: '', name_en: '', phone: '', is_active: true }
+type Member = { id: string; name: string; job: StaffJob; active: boolean; employee: TeamEmployee | null }
 
-export function EmployeesClient({ employees: initial }: { employees: Employee[] }) {
-  const router = useRouter()
-  const [employees, setEmployees] = useState(initial)
-  const [modal, setModal] = useState<'add' | Employee | null>(null)
-  const [form, setForm] = useState<FormState>(emptyForm)
-  const [error, setError] = useState<string | null>(null)
-  const [isPending, startTransition] = useTransition()
-  const [confirmDelete, setConfirmDelete] = useState<Employee | null>(null)
+export function EmployeesClient({ members, loadFailed = false }: { members: Member[]; loadFailed?: boolean }) {
+  const [jobFilter, setJobFilter] = useState<StaffJob | ''>('')
+  const [search, setSearch] = useState('')
+  const [modal, setModal] = useState<{ id: string; creating: boolean } | null>(null)
+  const [form, setForm] = useState(EMPTY_FORM)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [pending, startTransition] = useTransition()
+  const [confirmDelete, setConfirmDelete] = useState<Member | null>(null)
 
-  function openAdd() { setForm(emptyForm); setError(null); setModal('add') }
-  function openEdit(emp: Employee) {
-    setForm({ name_ar: emp.name_ar, name_en: emp.name_en || '', phone: emp.phone || '', is_active: emp.is_active })
-    setError(null)
-    setModal(emp)
+  const term = search.trim().toLowerCase()
+  const visible = members.filter(member => (!jobFilter || member.job === jobFilter)
+    && (!term || [member.name, member.employee?.name_en, member.employee?.phone]
+      .some(value => value?.toLowerCase().includes(term))))
+
+  function openAdd() {
+    setForm({ ...EMPTY_FORM, job: jobFilter || 'specialist' })
+    setError('')
+    setNotice('')
+    setModal({ id: crypto.randomUUID(), creating: true })
   }
-  function closeModal() { setModal(null) }
 
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    if (!form.name_ar.trim()) { setError('الاسم مطلوب'); return }
-    setError(null)
+  function openEdit(member: Member) {
+    if (!member.employee) return
+    setForm({
+      name_ar: member.name, name_en: member.employee.name_en ?? '', phone: member.employee.phone ?? '',
+      job: member.job, is_active: member.active,
+    })
+    setError('')
+    setNotice('')
+    setModal({ id: member.employee.id, creating: false })
+  }
+
+  function closeModal() {
+    if (!pending) {
+      setModal(null)
+      setConfirmDelete(null)
+      setError('')
+    }
+  }
+
+  function handleSave(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!modal || pending) return
+    setError('')
     startTransition(async () => {
       try {
-        if (modal === 'add') {
-          await addEmployee(form)
-        } else if (modal && typeof modal === 'object') {
-          await updateEmployee(modal.id, form)
-        }
-        closeModal()
-        router.refresh()
-      } catch (err: unknown) {
-        setError(err instanceof Error ? err.message : 'حدث خطأ')
+        const result = await saveEmployee(modal.id, form, modal.creating)
+        if ('error' in result) return setError(result.error ?? 'تعذّر حفظ الموظف.')
+        setModal(null)
+        setNotice('تم حفظ الموظف.')
+      } catch {
+        setError('تعذّر حفظ الموظف. حاول مرة أخرى.')
       }
     })
   }
 
-  function handleDelete(emp: Employee) { setConfirmDelete(emp) }
-
-  function confirmDeleteAction() {
-    if (!confirmDelete) return
+  function handleDelete() {
+    const id = confirmDelete?.employee?.id
+    if (!id || pending) return
+    setError('')
     startTransition(async () => {
       try {
-        await deleteEmployee(confirmDelete.id)
+        const result = await deleteEmployee(id)
+        if ('error' in result) return setError(result.error ?? 'تعذّر حذف الموظف.')
         setConfirmDelete(null)
-        router.refresh()
-      } catch (err: unknown) {
-        setConfirmDelete(null)
-        alert(err instanceof Error ? err.message : 'تعذر الحذف')
+        setNotice('تم حذف الموظف.')
+      } catch {
+        setError('تعذّر حذف الموظف. حاول مرة أخرى.')
       }
     })
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <h1 style={{ fontSize: 24, fontWeight: 700, color: '#1a1a1a', margin: 0 }}>الموظفات</h1>
-        <button
-          onClick={openAdd}
-          style={{
-            display: 'flex', alignItems: 'center', gap: 6,
-            padding: '0 16px', height: 40, borderRadius: 10, border: 'none',
-            backgroundImage: 'linear-gradient(135deg,#C2847A,#b06470)',
-            color: '#fff', fontSize: 14, fontWeight: 600, cursor: 'pointer',
-          }}
-        >
-          <Plus size={16} /> إضافة موظفة
-        </button>
-      </div>
+    <div className={styles.page}>
+      <header className={styles.heading}>
+        <div><p className={styles.eyebrow}>TEAM</p><h1>الموظفون</h1></div>
+        <button type="button" className={styles.primary} onClick={openAdd} disabled={loadFailed}><Plus size={16} aria-hidden="true" />إضافة موظف</button>
+      </header>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 16 }}>
-        {!employees.length ? (
-          <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '64px 0', color: '#aaa' }}>
-            <p style={{ margin: 0, fontSize: 14 }}>لا توجد موظفات بعد</p>
-          </div>
-        ) : (
-          employees.map(emp => (
-            <div
-              key={emp.id}
-              style={{ backgroundColor: '#fff', borderRadius: 12, border: '1px solid #f0f0f0', padding: 20 }}
-            >
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 16 }}>
-                <div style={{
-                  width: 56, height: 56, borderRadius: 14, overflow: 'hidden', flexShrink: 0,
-                  position: 'relative', backgroundColor: 'rgba(194,132,122,0.1)',
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                }}>
-                  {emp.photo_url ? (
-                    <Image src={emp.photo_url} alt={emp.name_ar} fill style={{ objectFit: 'cover' }} />
-                  ) : (
-                    <span style={{ fontSize: 22, fontWeight: 700, color: '#C2847A' }}>
-                      {emp.name_ar.charAt(0)}
-                    </span>
-                  )}
-                </div>
-                <div style={{ flex: 1, overflow: 'hidden' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                    <h3 style={{ fontSize: 15, fontWeight: 600, color: '#1a1a1a', margin: 0 }}>{emp.name_ar}</h3>
-                    <span style={{
-                      padding: '3px 10px', borderRadius: 20, fontSize: 11, fontWeight: 600, flexShrink: 0,
-                      backgroundColor: emp.is_active ? '#f0fdf4' : '#f5f5f5',
-                      color: emp.is_active ? '#16a34a' : '#999',
-                    }}>
-                      {emp.is_active ? 'نشطة' : 'غير نشطة'}
-                    </span>
-                  </div>
-                  {emp.phone && (
-                    <p style={{ fontSize: 12, color: '#888', margin: '4px 0 0', display: 'flex', alignItems: 'center', gap: 4 }} dir="ltr">
-                      <Phone size={11} /> {emp.phone}
-                    </p>
-                  )}
-                  <div style={{ display: 'flex', gap: 4, marginTop: 10 }}>
-                    {DAYS_AR.map((day, i) => {
-                      const sch = emp.schedules?.find(s => s.day_of_week === i)
-                      return (
-                        <div key={i} title={DAYS_FULL[i]} style={{
-                          width: 26, height: 26, borderRadius: 7,
-                          display: 'flex', alignItems: 'center', justifyContent: 'center',
-                          fontSize: 11, fontWeight: 600,
-                          backgroundColor: sch?.is_working ? 'rgba(194,132,122,0.15)' : '#f5f5f5',
-                          color: sch?.is_working ? '#C2847A' : '#ccc',
-                        }}>
-                          {day}
-                        </div>
-                      )
-                    })}
-                  </div>
-                </div>
-              </div>
-              <div style={{ display: 'flex', gap: 8, marginTop: 14, borderTop: '1px solid #f5f5f5', paddingTop: 12 }}>
-                <button
-                  onClick={() => openEdit(emp)}
-                  style={{
-                    flex: 1, height: 34, borderRadius: 8, border: '1.5px solid #e5e5e5',
-                    backgroundColor: '#fff', color: '#555', fontSize: 13, cursor: 'pointer',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5,
-                  }}
-                >
-                  <Pencil size={13} /> تعديل
-                </button>
-                <button
-                  onClick={() => handleDelete(emp)}
-                  style={{
-                    width: 34, height: 34, borderRadius: 8, border: '1.5px solid #fee2e2',
-                    backgroundColor: '#fff', color: '#ef4444', cursor: 'pointer',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  }}
-                >
-                  <Trash2 size={13} />
-                </button>
-              </div>
+      {loadFailed ? <p role="alert" className={styles.error}>تعذّر تحميل فريق الصالون. حدّث الصفحة للمحاولة مرة أخرى.</p> : (
+        <>
+          {notice && <p role="status" className={styles.success}>{notice}</p>}
+          <section className={styles.report} aria-labelledby="team-report">
+            <div className={styles.reportHeader}><div><h2 id="team-report">فريق العمل</h2><p>{visible.length} من {members.length} موظف</p></div></div>
+            <div className={styles.filters} role="group" aria-label="فلاتر الموظفين">
+              <label>بحث<input className={styles.field} type="search" value={search} placeholder="الاسم أو رقم الجوال" onChange={event => setSearch(event.target.value)} /></label>
+              <label>الدور الوظيفي<select className={styles.field} value={jobFilter} onChange={event => setJobFilter(event.target.value as StaffJob | '')}>
+                <option value="">كل الأدوار</option>
+                {STAFF_JOB_KEYS.map(job => <option key={job} value={job}>{STAFF_JOBS[job]}</option>)}
+              </select></label>
             </div>
-          ))
-        )}
-      </div>
+            <div className={styles.reportTable}>
+              {visible.length ? <table>
+                <thead><tr>{['الموظف', 'الدور الوظيفي', 'الحالة', 'أيام العمل', 'الإجراءات'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+                <tbody>
+                  {visible.map(member => {
+                    const workingDays = member.employee?.schedules?.filter(day => day.is_working)
+                      .map(day => DAYS[day.day_of_week]).filter(Boolean)
+                    return (
+                      <tr key={member.id}>
+                        <td><strong>{member.name}</strong>{member.employee?.phone && <small><bdi>{member.employee.phone}</bdi></small>}</td>
+                        <td>{STAFF_JOBS[member.job]}</td>
+                        <td><span className={styles.paymentBadge} data-status={member.active ? 'paid' : 'unpaid'}>{member.active ? 'نشط' : 'غير نشط'}</span></td>
+                        <td>{member.job === 'specialist' && workingDays?.length ? workingDays.join('، ') : '—'}</td>
+                        <td>
+                          {member.employee ? <div className={styles.controls}>
+                            <button type="button" className={styles.secondary} onClick={() => openEdit(member)} aria-label={`تعديل ${member.name}`}><Pencil size={14} aria-hidden="true" />تعديل</button>
+                            <button type="button" className={styles.secondary} onClick={() => { setError(''); setNotice(''); setConfirmDelete(member) }} aria-label={`حذف ${member.name}`}><Trash2 size={14} aria-hidden="true" /></button>
+                          </div> : <span className={styles.muted}>حساب مستخدم</span>}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table> : <p className={styles.empty}>{members.length ? 'لا يوجد موظفون مطابقون.' : 'لا يوجد موظفون مسجلون.'}</p>}
+            </div>
+          </section>
+        </>
+      )}
 
-      {/* Add/Edit Modal */}
-      {modal !== null && (
-        <Modal
-          title={modal === 'add' ? 'إضافة موظفة' : 'تعديل موظفة'}
-          onClose={closeModal}
-        >
-          <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <div>
-              <label style={labelStyle}>الاسم بالعربية *</label>
-              <input
-                style={inputStyle}
-                value={form.name_ar}
-                onChange={e => setForm(f => ({ ...f, name_ar: e.target.value }))}
-                placeholder="مثال: نورا العتيبي"
-                autoFocus
-              />
-            </div>
-            <div>
-              <label style={labelStyle}>الاسم بالإنجليزية</label>
-              <input
-                style={inputStyle}
-                value={form.name_en}
-                onChange={e => setForm(f => ({ ...f, name_en: e.target.value }))}
-                placeholder="e.g. Nora Al-Otaibi"
-                dir="ltr"
-              />
-            </div>
-            <div>
-              <label style={labelStyle}>رقم الجوال</label>
-              <input
-                style={inputStyle}
-                value={form.phone}
-                onChange={e => setForm(f => ({ ...f, phone: e.target.value }))}
-                placeholder="05xxxxxxxx"
-                dir="ltr"
-              />
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <label style={{ ...labelStyle, marginBottom: 0 }}>نشطة</label>
-              <button
-                type="button"
-                onClick={() => setForm(f => ({ ...f, is_active: !f.is_active }))}
-                style={{
-                  width: 48, height: 26, borderRadius: 13, border: 'none', cursor: 'pointer',
-                  backgroundColor: form.is_active ? '#C2847A' : '#e5e5e5',
-                  position: 'relative', transition: 'background-color 0.2s',
-                }}
-              >
-                <span style={{
-                  position: 'absolute', top: 3,
-                  right: form.is_active ? 3 : 'auto',
-                  left: form.is_active ? 'auto' : 3,
-                  width: 20, height: 20, borderRadius: '50%',
-                  backgroundColor: '#fff', transition: 'all 0.2s',
-                }} />
-              </button>
-            </div>
-            {error && <p style={{ color: '#ef4444', fontSize: 13, margin: 0 }}>{error}</p>}
-            <FormActions onCancel={closeModal} loading={isPending} submitLabel={modal === 'add' ? 'إضافة' : 'حفظ'} />
+      {modal && (
+        <Modal title={modal.creating ? 'إضافة موظف' : 'تعديل موظف'} onClose={closeModal}>
+          <form className={styles.form} onSubmit={handleSave} aria-busy={pending}>
+            <label>الاسم بالعربية<input className={styles.field} value={form.name_ar} maxLength={160} required autoFocus disabled={pending}
+              onChange={event => setForm({ ...form, name_ar: event.target.value })} /></label>
+            <label>الدور الوظيفي<select className={styles.field} value={form.job} disabled={pending}
+              onChange={event => setForm({ ...form, job: event.target.value as StaffJob })}>
+              {STAFF_JOB_KEYS.map(job => <option key={job} value={job}>{STAFF_JOBS[job]}</option>)}
+            </select></label>
+            <label>الاسم بالإنجليزية<input className={styles.field} value={form.name_en} maxLength={160} dir="ltr" disabled={pending}
+              onChange={event => setForm({ ...form, name_en: event.target.value })} /></label>
+            <label>رقم الجوال<input className={styles.field} type="tel" value={form.phone} maxLength={30} dir="ltr" disabled={pending}
+              onChange={event => setForm({ ...form, phone: event.target.value })} /></label>
+            <label>الحالة<select className={styles.field} value={form.is_active ? 'active' : 'inactive'} disabled={pending}
+              onChange={event => setForm({ ...form, is_active: event.target.value === 'active' })}>
+              <option value="active">نشط</option><option value="inactive">غير نشط</option>
+            </select></label>
+            {error && <p role="alert" className={styles.error}>{error}</p>}
+            <FormActions onCancel={closeModal} loading={pending} submitLabel="حفظ" />
           </form>
         </Modal>
       )}
 
-      {/* Delete confirmation */}
       {confirmDelete && (
-        <Modal title="تأكيد الحذف" onClose={() => setConfirmDelete(null)} maxWidth={380}>
-          <p style={{ fontSize: 14, color: '#444', margin: '0 0 20px' }}>
-            هل أنت متأكدة من حذف <strong>{confirmDelete.name_ar}</strong>؟ لا يمكن التراجع عن هذا الإجراء.
-          </p>
-          <div style={{ display: 'flex', gap: 10 }}>
-            <button
-              onClick={confirmDeleteAction}
-              disabled={isPending}
-              style={{
-                flex: 1, height: 44, borderRadius: 10, border: 'none',
-                backgroundColor: '#ef4444', color: '#fff',
-                fontSize: 14, fontWeight: 700, cursor: 'pointer',
-              }}
-            >
-              {isPending ? 'جارٍ الحذف...' : 'حذف'}
-            </button>
-            <button
-              onClick={() => setConfirmDelete(null)}
-              style={{
-                width: 90, height: 44, borderRadius: 10,
-                border: '1.5px solid #e5e5e5', backgroundColor: '#fff',
-                fontSize: 14, color: '#666', cursor: 'pointer',
-              }}
-            >
-              إلغاء
-            </button>
+        <Modal title="حذف موظف" onClose={closeModal} maxWidth={380}>
+          <p>حذف سجل <strong>{confirmDelete.name}</strong> من فريق العمل؟</p>
+          {error && <p role="alert" className={styles.error}>{error}</p>}
+          <div className={styles.formButtons}>
+            <button type="button" className={styles.primary} onClick={handleDelete} disabled={pending}>حذف</button>
+            <button type="button" className={styles.secondary} onClick={closeModal} disabled={pending}>إلغاء</button>
           </div>
         </Modal>
       )}

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getAvailableSlots } from '@/lib/scheduling'
+import { BOOKABLE_STAFF_FILTER } from '@/lib/staff-jobs'
 import { createClient } from '@supabase/supabase-js'
 
 function getAdminClient() {
@@ -44,6 +45,7 @@ export async function GET(req: NextRequest) {
       .select('id, name_ar, is_active, schedules:employee_schedules(*), employee_services(service_id)')
       .eq('tenant_id', tenantId)
       .eq('is_active', true)
+      .or(BOOKABLE_STAFF_FILTER)
 
     console.log('[availability] rawEmps', JSON.stringify(rawEmps?.map(e => ({ id: e.id, name: e.name_ar, scheduleCount: e.schedules?.length, serviceCount: e.employee_services?.length }))))
 

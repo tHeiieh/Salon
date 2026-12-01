@@ -1,4 +1,5 @@
 import { getAuthContext } from '@/lib/server/getAuthContext'
+import { BOOKABLE_STAFF_FILTER } from '@/lib/staff-jobs'
 import { CashierClient } from './CashierClient'
 
 export default async function CashierPage() {
@@ -14,7 +15,8 @@ export default async function CashierPage() {
     admin.from('employees')
       .select('id, name_ar')
       .eq('tenant_id', tenantId)
-      .eq('is_active', true),
+      .eq('is_active', true)
+      .or(BOOKABLE_STAFF_FILTER),
   ])
 
   return <CashierClient services={services || []} employees={employees || []} tenantId={tenantId} />

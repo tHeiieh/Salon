@@ -6,7 +6,7 @@ import Link from 'next/link'
 const shortcuts = [
   { href: '/dashboard/branding', label: 'هوية الصالون', detail: 'الشعار والألوان ومظهر صفحة الحجز', Icon: Palette },
   { href: '/dashboard/services', label: 'الخدمات', detail: 'الخدمات والأسعار ومدد المواعيد', Icon: Scissors },
-  { href: '/dashboard/employees', label: 'الأخصائيات', detail: 'فريق العمل والخدمات المتخصصة', Icon: UserCheck },
+  { href: '/dashboard/employees', label: 'الموظفون', detail: 'فريق العمل والأدوار الوظيفية', Icon: UserCheck },
 ]
 
 export default async function SettingsPage() {

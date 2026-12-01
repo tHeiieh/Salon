@@ -1,4 +1,5 @@
 import { getAuthContext } from '@/lib/server/getAuthContext'
+import { BOOKABLE_STAFF_FILTER } from '@/lib/staff-jobs'
 import { formatCurrency } from '@/lib/utils'
 import Link from 'next/link'
 import { Calendar } from 'lucide-react'
@@ -58,6 +59,7 @@ export default async function AppointmentsPage({
     .select('id, name_ar')
     .eq('tenant_id', tenantId)
     .eq('is_active', true)
+    .or(BOOKABLE_STAFF_FILTER)
     .order('name_ar')
 
   return (

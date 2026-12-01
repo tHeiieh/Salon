@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { BOOKABLE_STAFF_FILTER, setStaffJob } from '@/lib/staff-jobs'
 import { z } from 'zod'
 
 const UpdateSchema = z.object({
@@ -34,12 +35,16 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 })
 
   const { service_ids, ...employeeData } = parsed.data
+  const updates = employeeData.specializations === undefined ? employeeData : {
+    ...employeeData, specializations: setStaffJob(employeeData.specializations, 'specialist'),
+  }
 
   const { data, error } = await supabase
     .from('employees')
-    .update(employeeData)
+    .update(updates)
     .eq('id', id)
     .eq('tenant_id', profile!.tenant_id)
+    .or(BOOKABLE_STAFF_FILTER)
     .select()
     .single()
 
@@ -79,6 +84,7 @@ export async function DELETE(_: Request, { params }: { params: Promise<{ id: str
     .update({ is_active: false })
     .eq('id', id)
     .eq('tenant_id', profile!.tenant_id)
+    .or(BOOKABLE_STAFF_FILTER)
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   return NextResponse.json({ success: true })

@@ -1,3 +1,5 @@
+import type { StaffJob } from '@/lib/staff-jobs'
+
 export const EXPENSE_TYPES = ['إيجار', 'رواتب', 'مشتريات', 'تسويق', 'صيانة', 'مرافق', 'سلفة', 'أخرى'] as const
 export const RECIPIENT_TYPES = ['مورد', 'موظف'] as const
 export const PAYMENT_STATUSES = { paid: 'تم الدفع', unpaid: 'لم يتم الدفع' } as const
@@ -7,7 +9,7 @@ export type PaymentStatus = keyof typeof PAYMENT_STATUSES
 export type ExpenseStaffMember = {
   id: string
   name: string
-  group: 'الأخصائيات' | 'الكاشير وطاقم الإدارة' | 'المديرون'
+  job: StaffJob
   active: boolean
 }
 
@@ -45,3 +47,4 @@ export function readExpenseDetails(notes: string | null): ExpenseDetails {
 export function writeExpenseDetails(details: ExpenseDetails) {
   return details.recipientType ? DETAILS_PREFIX + JSON.stringify(details) : details.item || null
 }
+

@@ -20,7 +20,7 @@ const NAV_GROUPS = [
   ] },
   { label: 'إدارة الصالون', items: [
     { href: '/dashboard/services', icon: Scissors, label: 'الخدمات' },
-    { href: '/dashboard/employees', icon: UserCheck, label: 'الأخصائيات' },
+    { href: '/dashboard/employees', icon: UserCheck, label: 'الموظفون' },
     { href: '/dashboard/stock', icon: Package, label: 'المخزون' },
     { href: '/dashboard/expenses', icon: Receipt, label: 'المصروفات' },
     { href: '/dashboard/payments', icon: CreditCard, label: 'المدفوعات' },

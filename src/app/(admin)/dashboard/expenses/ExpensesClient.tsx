@@ -4,12 +4,12 @@ import { useState, type FormEvent } from 'react'
 import { CalendarDays, Filter, Plus, Search } from 'lucide-react'
 import { Modal } from '@/components/dashboard/Modal'
 import { formatCurrency } from '@/lib/utils'
+import { STAFF_JOBS, STAFF_JOB_KEYS } from '@/lib/staff-jobs'
 import { saveExpense, updateExpensePayment } from './actions'
 import { EXPENSE_TYPES, PAYMENT_STATUSES, RECIPIENT_TYPES, readExpenseDetails, type Expense, type ExpenseStaffMember, type PaymentStatus } from './expense'
 import styles from '../operations.module.css'
 
 const EMPTY_FORM = { type: '', item: '', amount: '', paymentStatus: 'unpaid' as PaymentStatus, dueDate: '', recipientType: '', recipientName: '', staffId: '' }
-const STAFF_GROUPS = ['الأخصائيات', 'الكاشير وطاقم الإدارة', 'المديرون'] as const
 const EMPTY_FILTERS = { search: '', type: '', status: '', recipient: '', from: '', to: '' }
 const PAGE_SIZE = 15
 const dateFormat = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit' })
@@ -195,9 +195,9 @@ export function ExpensesClient({ expenses: initial, loadFailed, staff, staffLoad
                 <select className={styles.field} value={form.staffId} required disabled={loading || !staff.length}
                   onChange={event => setForm({ ...form, staffId: event.target.value })}>
                   <option value="">اختر الموظف</option>
-                  {STAFF_GROUPS.map(group => {
-                    const members = staff.filter(person => person.group === group)
-                    return members.length > 0 && <optgroup key={group} label={group}>
+                  {STAFF_JOB_KEYS.map(job => {
+                    const members = staff.filter(person => person.job === job)
+                    return members.length > 0 && <optgroup key={job} label={STAFF_JOBS[job]}>
                       {members.map(person => <option key={person.id} value={person.id}>
                         {person.name}{person.active ? '' : ' (غير نشط)'}
                       </option>)}

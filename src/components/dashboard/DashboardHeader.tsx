@@ -7,7 +7,7 @@ import styles from './dashboard.module.css'
 
 const PAGE_NAMES: Record<string, string> = {
   appointments: 'الحجوزات', cashier: 'نقطة البيع', customers: 'العملاء', services: 'الخدمات',
-  employees: 'الأخصائيات', payments: 'المدفوعات', expenses: 'المصروفات', stock: 'المخزون',
+  employees: 'الموظفون', payments: 'المدفوعات', expenses: 'المصروفات', stock: 'المخزون',
   reports: 'التقارير', branding: 'هوية الصالون', settings: 'الإعدادات',
 }
 

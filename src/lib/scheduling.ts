@@ -1,5 +1,6 @@
 import { createClient as createAdminClient } from '@supabase/supabase-js'
 import { getDayOfWeek } from '@/lib/utils'
+import { BOOKABLE_STAFF_FILTER } from '@/lib/staff-jobs'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Employee, EmployeeSchedule, TimeSlot, Service } from '@/types'
 
@@ -98,6 +99,7 @@ export async function getAvailableSlots(query: AvailabilityQuery): Promise<Avail
     `)
     .eq('tenant_id', query.tenantId)
     .eq('is_active', true)
+    .or(BOOKABLE_STAFF_FILTER)
 
   if (query.employeeId) {
     employeesQuery = employeesQuery.eq('id', query.employeeId)
@@ -190,9 +192,12 @@ export async function checkSlotAvailability(
     .select('travel_buffer_minutes')
     .eq('id', employeeId)
     .eq('tenant_id', tenantId)
-    .single()
+    .eq('is_active', true)
+    .or(BOOKABLE_STAFF_FILTER)
+    .maybeSingle()
 
-  const buffer = emp?.travel_buffer_minutes || 30
+  if (!emp) return false
+  const buffer = emp.travel_buffer_minutes || 30
   const bookedSlots = await getEmployeeBookedSlots(supabase, employeeId, date, buffer)
   return !slotConflicts(startTime, endTime, bookedSlots)
 }

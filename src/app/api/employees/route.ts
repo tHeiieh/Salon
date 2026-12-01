@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { BOOKABLE_STAFF_FILTER, setStaffJob } from '@/lib/staff-jobs'
 import { z } from 'zod'
 
 const EmployeeSchema = z.object({
@@ -31,6 +32,7 @@ export async function GET() {
       employee_services (service_id)
     `)
     .eq('tenant_id', profile!.tenant_id)
+    .or(BOOKABLE_STAFF_FILTER)
     .order('created_at')
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
@@ -58,7 +60,7 @@ export async function POST(req: Request) {
 
   const { data, error } = await supabase
     .from('employees')
-    .insert({ ...parsed.data, tenant_id: profile!.tenant_id })
+    .insert({ ...parsed.data, specializations: setStaffJob(parsed.data.specializations, 'specialist'), tenant_id: profile!.tenant_id })
     .select()
     .single()
 

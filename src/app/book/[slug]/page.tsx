@@ -2,7 +2,8 @@ import { notFound } from 'next/navigation'
 import { getTenantBySlug } from '@/lib/tenant'
 import { createClient as createAdminClient } from '@supabase/supabase-js'
 import { SalonLandingPage } from '@/components/booking/SalonLandingPage'
-import type { Service, ServiceCategory, Employee } from '@/types'
+import { BOOKABLE_STAFF_FILTER } from '@/lib/staff-jobs'
+import type { ServiceCategory, Employee } from '@/types'
 
 interface Props {
   params: Promise<{ slug: string }>
@@ -33,6 +34,7 @@ export default async function BookPage({ params }: Props) {
     .select(`id, name_ar, name_en, photo_url, bio_ar, bio_en, specializations, employee_services (service_id)`)
     .eq('tenant_id', tenant.tenant_id)
     .eq('is_active', true)
+    .or(BOOKABLE_STAFF_FILTER)
 
   return (
     <SalonLandingPage
