@@ -36,6 +36,32 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+.salon-admin {
+  --font-sans: 'Cairo', 'Tajawal', system-ui, sans-serif;
+  font-family: var(--font-sans);
+}
+
+.salon-admin :is(button, input, select, textarea) {
+  font-family: var(--font-sans);
+}
+
+.salon-admin table {
+  font-variant-numeric: tabular-nums;
+}
+
+.salon-admin table thead th {
+  background-color: #f3e8e1;
+  color: #53372d;
+}
+
+.salon-admin table tbody tr:nth-child(even) {
+  background-color: #fcf8f5;
+}
+
+.salon-admin table tbody tr:hover {
+  background-color: #f7eee8;
+}
+
 /* ============================
    LANDING PAGE HERO
    ============================ */

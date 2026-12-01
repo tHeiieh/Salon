@@ -1,21 +1,20 @@
 'use client'
 
 import { useState, type FormEvent } from 'react'
-import { AlertTriangle, ClipboardCheck, Plus } from 'lucide-react'
+import { AlertTriangle, ClipboardCheck, LockKeyhole, Plus } from 'lucide-react'
 import { Modal } from '@/components/dashboard/Modal'
 import { formatCurrency } from '@/lib/utils'
-import { saveStockCount, saveStockItem } from './actions'
+import { lockStocktake, saveStockCount, saveStockItem, unlockStocktake } from './actions'
 import type { StockItem } from './stock'
 import styles from '../operations.module.css'
 
 const EMPTY_FORM = { name: '', category: '', quantity: '', unit: 'قطعة', value: '', alertThreshold: '' }
-const FORM_FIELDS = [
-  { key: 'name', label: 'اسم المنتج', required: true, maxLength: 160 },
-  { key: 'category', label: 'الفئة', maxLength: 120 },
-  { key: 'quantity', label: 'الكمية', numeric: true },
-  { key: 'unit', label: 'الوحدة', required: true, maxLength: 30 },
-  { key: 'value', label: 'سعر الوحدة (ر.س)', numeric: true },
-  { key: 'alertThreshold', label: 'حد تنبيه انخفاض المخزون', numeric: true },
+const CATEGORIES = ['العناية بالشعر', 'المكياج', 'الأظافر', 'العناية بالبشرة', 'مستلزمات الصالون', 'التعقيم والنظافة', 'أخرى']
+const UNITS = ['قطعة', 'عبوة', 'علبة', 'زجاجة', 'كرتون', 'طقم', 'كيس', 'زوج', 'لتر', 'مل', 'كجم', 'جرام']
+const QUANTITY_FIELDS = [
+  { key: 'quantity', label: 'الكمية' },
+  { key: 'value', label: 'سعر المنتج (ر.س)' },
+  { key: 'alertThreshold', label: 'حد تنبيه انخفاض المخزون' },
 ] as const
 const formatQuantity = new Intl.NumberFormat('ar-SA', { maximumFractionDigits: 6 })
 
@@ -37,9 +36,15 @@ export function StockClient({ items: initial, loadFailed }: { items: StockItem[]
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [countMode, setCountMode] = useState(false)
+  const [showUnlock, setShowUnlock] = useState(false)
+  const [pin, setPin] = useState('')
+  const [pinError, setPinError] = useState('')
+  const [unlocking, setUnlocking] = useState(false)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [rowStatus, setRowStatus] = useState<Record<string, RowStatus | undefined>>({})
   const [search, setSearch] = useState('')
+  const categoryOptions = [...new Set([...CATEGORIES, ...items.flatMap(item => item.category ? [item.category] : [])])]
+  const unitOptions = [...new Set([...UNITS, ...items.flatMap(item => item.unit ? [item.unit] : [])])]
 
   const totalValue = items.reduce((sum, item) => sum + Number(item.value) * quantityOf(item), 0)
   const lowStock = items.filter(isLow).length
@@ -89,18 +94,59 @@ export function StockClient({ items: initial, loadFailed }: { items: StockItem[]
     }
   }
 
-  async function changeQuantity(item: StockItem, counted: number, stocktake = false) {
+  function openPinPrompt() {
+    setPin('')
+    setPinError('')
+    setShowUnlock(true)
+  }
+
+  async function handleUnlock(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (unlocking) return
+    setUnlocking(true)
+    setPinError('')
+    try {
+      const response = await unlockStocktake(pin)
+      if ('error' in response) {
+        setPinError(response.error)
+        return
+      }
+      setPin('')
+      setShowUnlock(false)
+      setCountMode(true)
+    } catch {
+      setPinError('تعذّر فتح الجرد. حاول مرة أخرى.')
+    } finally {
+      setUnlocking(false)
+    }
+  }
+
+  async function closeStocktake() {
+    setCountMode(false)
+    try {
+      await lockStocktake()
+    } catch {
+      setNotice('تعذّر إنهاء جلسة الجرد على الخادم، وستنتهي تلقائيًا.')
+    }
+  }
+
+  async function changeQuantity(item: StockItem, counted: number) {
     if (rowStatus[item.id]?.kind === 'saving') return
     setRowStatus(previous => ({ ...previous, [item.id]: { kind: 'saving', message: 'جارٍ الحفظ…' } }))
     try {
       const result = await saveStockCount({ id: item.id, expected: item.quantity === null ? null : quantityOf(item), counted })
       if ('error' in result) {
         if (result.current) replaceItem(result.current)
+        if (result.locked) {
+          setCountMode(false)
+          openPinPrompt()
+          setPinError(result.error)
+        }
         setRowStatus(previous => ({ ...previous, [item.id]: { kind: 'error', message: result.error } }))
         return
       }
       replaceItem(result.item)
-      if (stocktake) setDrafts(previous => ({ ...previous, [item.id]: '' }))
+      setDrafts(previous => ({ ...previous, [item.id]: '' }))
       setRowStatus(previous => ({ ...previous, [item.id]: { kind: 'success', message: 'تم حفظ الكمية.' } }))
     } catch {
       setRowStatus(previous => ({ ...previous, [item.id]: { kind: 'error', message: 'تعذّر الاتصال لحفظ الكمية. حاول مرة أخرى.' } }))
@@ -118,7 +164,7 @@ export function StockClient({ items: initial, loadFailed }: { items: StockItem[]
       <header className={styles.heading}>
         <div><p className={styles.eyebrow}>STOCK</p><h1>المخزون</h1></div>
         <div className={styles.controls}>
-          <button type="button" className={styles.secondary} onClick={() => setCountMode(!countMode)} disabled={loadFailed}>
+          <button type="button" className={styles.secondary} onClick={() => countMode ? void closeStocktake() : openPinPrompt()} disabled={loadFailed}>
             <ClipboardCheck size={16} aria-hidden="true" />{countMode ? 'العودة للمخزون' : 'جرد المخزون'}
           </button>
           <button type="button" className={styles.primary} onClick={openForm} disabled={loadFailed}><Plus size={15} aria-hidden="true" />منتج جديد</button>
@@ -165,12 +211,12 @@ export function StockClient({ items: initial, loadFailed }: { items: StockItem[]
                                   setDrafts(previous => ({ ...previous, [item.id]: event.target.value }))
                                   setRowStatus(previous => ({ ...previous, [item.id]: undefined }))
                                 }}
-                                onKeyDown={event => { if (event.key === 'Enter' && valid) void changeQuantity(item, counted, true) }} />
+                                onKeyDown={event => { if (event.key === 'Enter' && valid) void changeQuantity(item, counted) }} />
                             </td>
                             <td><bdi>{valid ? `${difference > 0 ? '+' : ''}${formatQuantity.format(difference)}` : '—'}</bdi></td>
                             <td>
                               <button type="button" aria-label={`حفظ جرد ${item.name}`} className={styles.primary} disabled={!valid || saving}
-                                onClick={() => void changeQuantity(item, counted, true)}>حفظ</button>
+                                onClick={() => void changeQuantity(item, counted)}>حفظ</button>
                               {statusMessage(item.id)}
                             </td>
                           </tr>
@@ -186,7 +232,6 @@ export function StockClient({ items: initial, loadFailed }: { items: StockItem[]
               <div className={styles.inventory}>
                 {items.map(item => {
                   const qty = quantityOf(item)
-                  const saving = rowStatus[item.id]?.kind === 'saving'
                   return (
                     <article key={item.id} className={styles.card}>
                       <header className={styles.cardHead}>
@@ -194,14 +239,9 @@ export function StockClient({ items: initial, loadFailed }: { items: StockItem[]
                         {(qty === 0 || isLow(item)) && <AlertTriangle size={16} color={qty === 0 ? '#ae3126' : '#9d5b12'} aria-label={qty === 0 ? 'نفد من المخزون' : 'ينفد قريبًا'} />}
                       </header>
                       <div className={styles.cardFooter}>
-                        <div className={styles.controls}>
-                          <button type="button" aria-label={`إنقاص كمية ${item.name}`} disabled={qty === 0 || saving} onClick={() => void changeQuantity(item, Math.max(0, qty - 1))}>−</button>
-                          <strong>{formatQuantity.format(qty)}</strong>
-                          <button type="button" aria-label={`زيادة كمية ${item.name}`} disabled={saving} onClick={() => void changeQuantity(item, qty + 1)}>+</button>
-                        </div>
-                        <span className={styles.muted}>{item.unit || 'قطعة'} · {formatCurrency(Number(item.value))}</span>
+                        <span className={styles.stockQuantity}><strong>{formatQuantity.format(qty)}</strong> {item.unit || 'قطعة'}</span>
+                        <bdi className={styles.amount}>{formatCurrency(Number(item.value))}</bdi>
                       </div>
-                      {statusMessage(item.id)}
                     </article>
                   )
                 })}
@@ -214,12 +254,19 @@ export function StockClient({ items: initial, loadFailed }: { items: StockItem[]
       {formId && (
         <Modal title="منتج جديد" onClose={closeForm}>
           <form className={styles.form} onSubmit={handleSubmit} aria-busy={loading}>
-            {FORM_FIELDS.map(field => (
+            <label>اسم المنتج<input className={styles.field} value={form.name} maxLength={160} required disabled={loading}
+              onChange={event => setForm({ ...form, name: event.target.value })} /></label>
+            <div className={styles.formPair}>
+              <label>الفئة<select className={styles.field} value={form.category} disabled={loading} onChange={event => setForm({ ...form, category: event.target.value })}>
+                <option value="">اختر الفئة</option>{categoryOptions.map(category => <option key={category}>{category}</option>)}
+              </select></label>
+              <label>الوحدة<select className={styles.field} value={form.unit} disabled={loading} onChange={event => setForm({ ...form, unit: event.target.value })}>
+                {unitOptions.map(unit => <option key={unit}>{unit}</option>)}
+              </select></label>
+            </div>
+            {QUANTITY_FIELDS.map(field => (
               <label key={field.key}>{field.label}
-                <input className={styles.field} disabled={loading} value={form[field.key]}
-                  {...('numeric' in field
-                    ? { type: 'number', inputMode: 'decimal' as const, min: '0', max: '1000000000', step: 'any' }
-                    : { type: 'text', required: 'required' in field, maxLength: field.maxLength })}
+                <input className={styles.field} disabled={loading} value={form[field.key]} type="number" inputMode="decimal" min="0" max="1000000000" step="any"
                   onChange={event => setForm({ ...form, [field.key]: event.target.value })} />
               </label>
             ))}
@@ -227,6 +274,19 @@ export function StockClient({ items: initial, loadFailed }: { items: StockItem[]
             <div className={styles.formButtons}>
               <button type="submit" className={styles.primary} disabled={loading}>{loading ? 'جارٍ الحفظ…' : 'حفظ'}</button>
               <button type="button" className={styles.secondary} onClick={closeForm} disabled={loading}>إلغاء</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+      {showUnlock && (
+        <Modal title="فتح جرد المخزون" onClose={() => { if (!unlocking) setShowUnlock(false) }}>
+          <form className={styles.form} onSubmit={handleUnlock} aria-busy={unlocking}>
+            <label>رمز الجرد<input className={styles.field} type="password" inputMode="numeric" autoComplete="off"
+              value={pin} onChange={event => setPin(event.target.value)} maxLength={32} required autoFocus disabled={unlocking} /></label>
+            {pinError && <p role="alert" className={styles.error}>{pinError}</p>}
+            <div className={styles.formButtons}>
+              <button className={styles.primary} type="submit" disabled={unlocking}><LockKeyhole size={15} aria-hidden="true" />{unlocking ? 'جارٍ التحقق…' : 'فتح الجرد'}</button>
+              <button className={styles.secondary} type="button" onClick={() => setShowUnlock(false)} disabled={unlocking}>إلغاء</button>
             </div>
           </form>
         </Modal>

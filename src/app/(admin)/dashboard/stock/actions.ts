@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { revalidatePath } from 'next/cache'
 import { getSalonDashboardContext } from '@/lib/server/getAuthContext'
 import type { StockItem } from './stock'
+import { clearStocktakeSession, isStocktakeUnlocked, unlockStocktakeSession } from './stocktake-session'
 
 const quantity = z.number().min(0).max(1_000_000_000)
 const productSchema = z.object({
@@ -45,8 +46,21 @@ export async function saveStockItem(input: unknown): Promise<{ item: StockItem }
   return { error: 'تعذّر حفظ المنتج. حاول مرة أخرى.' }
 }
 
-export async function saveStockCount(input: unknown): Promise<{ item: StockItem } | { error: string; current?: StockItem }> {
-  const { tenantId, admin } = await getSalonDashboardContext()
+export async function unlockStocktake(code: string): Promise<{ ok: true } | { error: string }> {
+  const { user, tenantId } = await getSalonDashboardContext()
+  const entered = typeof code === 'string' ? code.trim().replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit))) : ''
+  if (await unlockStocktakeSession(entered, user.id, tenantId)) return { ok: true }
+  return { error: 'رمز الجرد غير صحيح.' }
+}
+
+export async function lockStocktake() {
+  await getSalonDashboardContext()
+  await clearStocktakeSession()
+}
+
+export async function saveStockCount(input: unknown): Promise<{ item: StockItem } | { error: string; current?: StockItem; locked?: true }> {
+  const { user, tenantId, admin } = await getSalonDashboardContext()
+  if (!await isStocktakeUnlocked(user.id, tenantId)) return { error: 'أعد إدخال رمز الجرد لحفظ الكمية.', locked: true }
   const parsed = countSchema.safeParse(input)
   if (!parsed.success) return { error: 'أدخل كمية فعلية صحيحة تساوي صفرًا أو أكثر.' }
   const { id, expected, counted } = parsed.data

@@ -1,13 +1,14 @@
-import { VAT_RATE } from '@/lib/utils'
+export const EXPENSE_TYPES = ['إيجار', 'رواتب', 'مشتريات', 'تسويق', 'صيانة', 'مرافق', 'سلفة', 'أخرى'] as const
+export const RECIPIENT_TYPES = ['مورد', 'موظف'] as const
+export const PAYMENT_STATUSES = { paid: 'تم الدفع', unpaid: 'لم يتم الدفع' } as const
 
-export const EXPENSE_TYPES = ['إيجار', 'رواتب', 'مشتريات', 'تسويق', 'صيانة', 'مرافق', 'ضرائب', 'أخرى'] as const
+type RecipientType = typeof RECIPIENT_TYPES[number]
+export type PaymentStatus = keyof typeof PAYMENT_STATUSES
 
 export type Expense = {
   id: string
   reference_number: string | null
   expense_type: string | null
-  amount_before_tax: number
-  tax_amount: number
   total_amount: number
   due_date: string | null
   payment_status: string | null
@@ -15,8 +16,26 @@ export type Expense = {
   created_at: string | null
 }
 
-export function getExpenseAmounts(amount: number, taxable: boolean) {
-  const cents = Math.round(amount * 100)
-  const taxCents = taxable ? Math.round(cents * (VAT_RATE * 100) / 100) : 0
-  return { amount: cents / 100, tax: taxCents / 100, total: (cents + taxCents) / 100 }
+type ExpenseDetails = { item: string; recipientType: RecipientType | ''; recipientName: string }
+
+const DETAILS_PREFIX = 'salon-expense-details:v1:'
+
+// Existing rows used this column for free-text notes. Keep those readable as the expense item.
+export function readExpenseDetails(notes: string | null): ExpenseDetails {
+  if (notes?.startsWith(DETAILS_PREFIX)) {
+    try {
+      const value = JSON.parse(notes.slice(DETAILS_PREFIX.length))
+      if (typeof value?.item === 'string' && typeof value.recipientName === 'string'
+        && (value.recipientType === '' || RECIPIENT_TYPES.some(type => type === value.recipientType))) {
+        return value
+      }
+    } catch {
+      // Older text is still readable if it happens to contain the prefix.
+    }
+  }
+  return { item: notes ?? '', recipientType: '', recipientName: '' }
+}
+
+export function writeExpenseDetails(details: ExpenseDetails) {
+  return details.recipientType ? DETAILS_PREFIX + JSON.stringify(details) : details.item || null
 }

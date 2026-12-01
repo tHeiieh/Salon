@@ -42,12 +42,12 @@ export default async function DashboardLayout({ children }: { children: React.Re
   return (
     <div
       dir="rtl"
+      className="salon-admin"
       style={{
         display: 'flex',
         height: '100vh',
         overflow: 'hidden',
         backgroundColor: '#f9f9f9',
-        fontFamily: 'var(--font-sans, system-ui)',
       }}
     >
       <DashboardShell userProfile={profileWithTenantProfile}>
