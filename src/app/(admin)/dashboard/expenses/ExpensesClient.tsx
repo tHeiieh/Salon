@@ -5,15 +5,18 @@ import { CalendarDays, Filter, Plus, Search } from 'lucide-react'
 import { Modal } from '@/components/dashboard/Modal'
 import { formatCurrency } from '@/lib/utils'
 import { saveExpense, updateExpensePayment } from './actions'
-import { EXPENSE_TYPES, PAYMENT_STATUSES, RECIPIENT_TYPES, readExpenseDetails, type Expense, type PaymentStatus } from './expense'
+import { EXPENSE_TYPES, PAYMENT_STATUSES, RECIPIENT_TYPES, readExpenseDetails, type Expense, type ExpenseStaffMember, type PaymentStatus } from './expense'
 import styles from '../operations.module.css'
 
-const EMPTY_FORM = { type: '', item: '', amount: '', paymentStatus: 'unpaid' as PaymentStatus, dueDate: '', recipientType: '', recipientName: '' }
+const EMPTY_FORM = { type: '', item: '', amount: '', paymentStatus: 'unpaid' as PaymentStatus, dueDate: '', recipientType: '', recipientName: '', staffId: '' }
+const STAFF_GROUPS = ['الأخصائيات', 'الكاشير وطاقم الإدارة', 'المديرون'] as const
 const EMPTY_FILTERS = { search: '', type: '', status: '', recipient: '', from: '', to: '' }
 const PAGE_SIZE = 15
 const dateFormat = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit' })
 
-export function ExpensesClient({ expenses: initial, loadFailed }: { expenses: Expense[]; loadFailed: boolean }) {
+export function ExpensesClient({ expenses: initial, loadFailed, staff, staffLoadFailed }: {
+  expenses: Expense[]; loadFailed: boolean; staff: ExpenseStaffMember[]; staffLoadFailed: boolean
+}) {
   const [expenses, setExpenses] = useState(initial)
   const [filters, setFilters] = useState(EMPTY_FILTERS)
   const [page, setPage] = useState(1)
@@ -184,10 +187,28 @@ export function ExpensesClient({ expenses: initial, loadFailed }: { expenses: Ex
             </select></label>
             <label>البند<input className={styles.field} value={form.item} maxLength={2000} disabled={loading} onChange={event => setForm({ ...form, item: event.target.value })} /></label>
             <label>نوع الجهة<select className={styles.field} required={form.type === 'سلفة'} disabled={loading} value={form.recipientType}
-              onChange={event => setForm({ ...form, recipientType: event.target.value, recipientName: '' })}>
+              onChange={event => setForm({ ...form, recipientType: event.target.value, recipientName: '', staffId: '' })}>
               <option value="">{form.type === 'سلفة' ? 'اختر الجهة' : 'بدون جهة'}</option>{RECIPIENT_TYPES.map(type => <option key={type}>{type}</option>)}
             </select></label>
-            {form.recipientType && <label>اسم الجهة<input className={styles.field} value={form.recipientName} required maxLength={160} disabled={loading}
+            {form.recipientType === 'موظف' && (
+              <label>اسم الموظف
+                <select className={styles.field} value={form.staffId} required disabled={loading || !staff.length}
+                  onChange={event => setForm({ ...form, staffId: event.target.value })}>
+                  <option value="">اختر الموظف</option>
+                  {STAFF_GROUPS.map(group => {
+                    const members = staff.filter(person => person.group === group)
+                    return members.length > 0 && <optgroup key={group} label={group}>
+                      {members.map(person => <option key={person.id} value={person.id}>
+                        {person.name}{person.active ? '' : ' (غير نشط)'}
+                      </option>)}
+                    </optgroup>
+                  })}
+                </select>
+                {staffLoadFailed && <span role="alert" className={styles.error}>تعذّر تحميل قائمة الموظفين. حدّث الصفحة للمحاولة مرة أخرى.</span>}
+                {!staffLoadFailed && !staff.length && <span className={styles.muted}>لا توجد أسماء موظفين مسجّلة لهذا الصالون.</span>}
+              </label>
+            )}
+            {form.recipientType === 'مورد' && <label>اسم الجهة<input className={styles.field} value={form.recipientName} required maxLength={160} disabled={loading}
               onChange={event => setForm({ ...form, recipientName: event.target.value })} /></label>}
             <label>المبلغ الكلي<input className={styles.field} type="number" inputMode="decimal" min="0.01" max="999999999.99" step="0.01" required disabled={loading}
               value={form.amount} onChange={event => setForm({ ...form, amount: event.target.value })} /></label>
@@ -199,7 +220,7 @@ export function ExpensesClient({ expenses: initial, loadFailed }: { expenses: Ex
             </div>
             {error && <p role="alert" className={styles.error}>{error}</p>}
             <div className={styles.formButtons}>
-              <button type="submit" className={styles.primary} disabled={loading}>{loading ? 'جارٍ الحفظ…' : 'حفظ'}</button>
+              <button type="submit" className={styles.primary} disabled={loading || (form.recipientType === 'موظف' && !staff.length)}>{loading ? 'جارٍ الحفظ…' : 'حفظ'}</button>
               <button type="button" className={styles.secondary} onClick={closeForm} disabled={loading}>إلغاء</button>
             </div>
           </form>

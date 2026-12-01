@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { revalidatePath } from 'next/cache'
 import { getSalonDashboardContext } from '@/lib/server/getAuthContext'
 import { EXPENSE_TYPES, RECIPIENT_TYPES, writeExpenseDetails, type Expense } from './expense'
+import { loadExpenseStaff } from './staff'
 
 const paymentStatus = z.enum(['paid', 'unpaid'])
 
@@ -16,17 +17,30 @@ const expenseSchema = z.object({
   item: z.string().trim().max(2000),
   recipientType: z.union([z.enum(RECIPIENT_TYPES), z.literal('')]),
   recipientName: z.string().trim().max(160),
+  staffId: z.string().max(48),
 }).refine(value => {
-  if (value.recipientType) return value.recipientName.length > 0
-  return value.type !== 'سلفة' && !value.recipientName
+  if (value.recipientType === 'موظف') return Boolean(value.staffId) && !value.recipientName
+  if (value.recipientType === 'مورد') return Boolean(value.recipientName) && !value.staffId
+  return value.type !== 'سلفة' && !value.recipientName && !value.staffId
 })
 
 export async function saveExpense(input: unknown): Promise<{ expense: Expense } | { error: string }> {
   const { tenantId, admin } = await getSalonDashboardContext()
   const parsed = expenseSchema.safeParse(input)
-  if (!parsed.success) return { error: 'راجع المبلغ والحالة. عند تسجيل سلفة، اختر موردًا أو موظفًا واكتب اسم الجهة.' }
+  if (!parsed.success) return { error: 'راجع المبلغ والحالة وبيانات الجهة. عند تسجيل سلفة، اختر الموظف من القائمة أو اكتب اسم المورد.' }
 
-  const { id, type, amount, paymentStatus, dueDate, item, recipientType, recipientName } = parsed.data
+  const { id, type, amount, paymentStatus, dueDate, item, recipientType, staffId } = parsed.data
+  let recipientName = parsed.data.recipientName
+  if (recipientType === 'موظف') {
+    try {
+      const member = (await loadExpenseStaff(admin, tenantId)).find(person => person.id === staffId)
+      if (!member) return { error: 'الموظف المختار غير موجود في فريق الصالون. حدّث الصفحة واختر الموظف مرة أخرى.' }
+      recipientName = member.name
+    } catch (error) {
+      console.error('Expense staff validation failed', error)
+      return { error: 'تعذّر التحقق من الموظف المختار. حاول مرة أخرى.' }
+    }
+  }
   const { data, error } = await admin.from('expenses').insert({
     id,
     tenant_id: tenantId,
@@ -39,7 +53,7 @@ export async function saveExpense(input: unknown): Promise<{ expense: Expense } 
     status: 'submitted',
     payment_status: paymentStatus,
     payment_method: 'cash',
-    notes: writeExpenseDetails({ item, recipientType, recipientName }),
+    notes: writeExpenseDetails({ item, recipientType, recipientName, staffId: staffId || undefined }),
   }).select('*').single()
 
   if (!error && data) {

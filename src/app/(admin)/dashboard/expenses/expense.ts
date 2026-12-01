@@ -4,6 +4,12 @@ export const PAYMENT_STATUSES = { paid: 'تم الدفع', unpaid: 'لم يتم 
 
 type RecipientType = typeof RECIPIENT_TYPES[number]
 export type PaymentStatus = keyof typeof PAYMENT_STATUSES
+export type ExpenseStaffMember = {
+  id: string
+  name: string
+  group: 'الأخصائيات' | 'الكاشير وطاقم الإدارة' | 'المديرون'
+  active: boolean
+}
 
 export type Expense = {
   id: string
@@ -16,7 +22,7 @@ export type Expense = {
   created_at: string | null
 }
 
-type ExpenseDetails = { item: string; recipientType: RecipientType | ''; recipientName: string }
+type ExpenseDetails = { item: string; recipientType: RecipientType | ''; recipientName: string; staffId?: string }
 
 const DETAILS_PREFIX = 'salon-expense-details:v1:'
 
