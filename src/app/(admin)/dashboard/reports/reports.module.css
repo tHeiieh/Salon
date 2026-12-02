@@ -1,0 +1,32 @@
+.subtitle { margin: 4px 0 0; color: #765c50; font-size: 13px; }
+.catalog { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)); gap: 14px; }
+.reportCard {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 15px;
+  padding: 22px;
+  background: linear-gradient(170deg, #fff 65%, #fcf4ef);
+  border: 1px solid #eae0d9;
+  border-radius: 12px;
+  color: #1a0f0a;
+  text-decoration: none;
+}
+.reportCard:hover { border-color: #bd887d; box-shadow: 0 6px 18px #4726170d; }
+.reportCard:focus-visible, .breadcrumb a:focus-visible { outline: 2px solid #89564e; outline-offset: 3px; }
+.reportCard h2 { margin: 0 0 4px; font-size: 18px; font-weight: 850; }
+.reportCard p { margin: 0; color: #765c50; font-size: 13px; line-height: 1.65; }
+.icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 8px; background: #f6e7e1; color: #78473e; }
+.cardAction, .breadcrumb { display: flex; align-items: center; gap: 8px; color: #78473e; font-size: 13px; font-weight: 750; }
+.filters { border-block-end: 1px solid #eee6e0; }
+.filterActions { display: flex; gap: 6px; flex-wrap: wrap; align-items: end; }
+.table td { max-width: 36ch; overflow-wrap: anywhere; }
+.table tbody tr:hover { background: #faf5f1; }
+.table a { color: #78473e; font-weight: 750; text-decoration: underline; text-underline-offset: 3px; }
+.badge { display: inline-block; padding: 3px 9px; border-radius: 999px; background: #f3e8e1; color: #53372d; font-size: 12px; white-space: nowrap; font-weight: 750; }
+.badge[data-tone='good'] { background: #eff8ef; color: #285b39; }
+.badge[data-tone='warn'] { background: #fff2df; color: #764b15; }
+.badge[data-tone='bad'] { background: #fff0ee; color: #842820; }
+.insight { padding: 15px; border: 1px solid #eae0d9; background: #fff; border-radius: 12px; }
+.insight h2 { margin: 0 0 10px; font-size: 15px; }
+.insight ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.insight li { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; }

@@ -1,16 +1,15 @@
-import { getAuthContext } from '@/lib/server/getAuthContext'
+import { getSalonDashboardContext } from '@/lib/server/getAuthContext'
 import { BOOKABLE_STAFF_FILTER } from '@/lib/staff-jobs'
 import { CashierClient } from './CashierClient'
 
 export default async function CashierPage() {
-  const { tenantId, admin } = await getAuthContext()
+  const { tenantId, admin } = await getSalonDashboardContext()
 
-  const [{ data: services }, { data: employees }] = await Promise.all([
+  const [{ data: services, error: servicesError }, { data: employees }] = await Promise.all([
     admin.from('services')
-      .select('id, name_ar, name_en, price, duration_minutes, category_ar, category_en')
+      .select('id, name_ar, name_en, price, duration_minutes, category:service_categories(name_ar)')
       .eq('tenant_id', tenantId)
       .eq('is_active', true)
-      .order('category_ar')
       .order('name_ar'),
     admin.from('employees')
       .select('id, name_ar')
@@ -19,5 +18,9 @@ export default async function CashierPage() {
       .or(BOOKABLE_STAFF_FILTER),
   ])
 
-  return <CashierClient services={services || []} employees={employees || []} tenantId={tenantId} />
+  const catalog = (services ?? []).map(({ category, ...service }) => ({
+    ...service,
+    category_ar: (Array.isArray(category) ? category[0] : category)?.name_ar,
+  }))
+  return <CashierClient services={catalog} employees={employees ?? []} loadFailed={Boolean(servicesError)} />
 }

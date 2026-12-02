@@ -1,9 +1,11 @@
 'use client'
 
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useRef } from 'react'
 import { Search, X, Plus, Minus, ShoppingCart, CreditCard, Banknote, CheckCircle } from 'lucide-react'
 import styles from './cashier.module.css'
-import { createClient } from '@/lib/supabase/client'
+import { formatCurrency } from '@/lib/utils'
+import { saveCashierSale } from './actions'
+import ui from '../operations.module.css'
 
 interface Service {
   id: string
@@ -27,12 +29,12 @@ interface CartItem {
 interface Props {
   services: Service[]
   employees: Employee[]
-  tenantId: string
+  loadFailed: boolean
 }
 
 const p = '#C2847A'
 
-export function CashierClient({ services, employees, tenantId }: Props) {
+export function CashierClient({ services, employees, loadFailed }: Props) {
   const [search, setSearch] = useState('')
   const [activeCategory, setActiveCategory] = useState<string>('all')
   const [cart, setCart] = useState<CartItem[]>([])
@@ -40,6 +42,9 @@ export function CashierClient({ services, employees, tenantId }: Props) {
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card'>('cash')
   const [loading, setLoading] = useState(false)
   const [success, setSuccess] = useState(false)
+  const [error, setError] = useState('')
+  const saving = useRef(false)
+  const sale = useRef<{ id: string; details: string } | null>(null)
 
   const categories = useMemo(() => {
     const cats = new Set<string>()
@@ -58,62 +63,49 @@ export function CashierClient({ services, employees, tenantId }: Props) {
   const total = cart.reduce((sum, item) => sum + item.service.price * item.qty, 0)
 
   function addToCart(service: Service) {
+    if (saving.current) return
     setCart(prev => {
       const existing = prev.find(i => i.service.id === service.id)
-      if (existing) return prev.map(i => i.service.id === service.id ? { ...i, qty: i.qty + 1 } : i)
+      if (existing) return prev.map(i => i.service.id === service.id ? { ...i, qty: Math.min(100, i.qty + 1) } : i)
       return [...prev, { service, qty: 1 }]
     })
   }
 
   function updateQty(id: string, delta: number) {
+    if (saving.current) return
     setCart(prev => {
-      const updated = prev.map(i => i.service.id === id ? { ...i, qty: Math.max(0, i.qty + delta) } : i)
+      const updated = prev.map(i => i.service.id === id ? { ...i, qty: Math.min(100, Math.max(0, i.qty + delta)) } : i)
       return updated.filter(i => i.qty > 0)
     })
   }
 
   async function checkout() {
-    if (!cart.length) return
+    if (!cart.length || saving.current) return
+    saving.current = true
     setLoading(true)
+    setError('')
     try {
-      const supabase = createClient()
-      const today = new Date().toISOString().split('T')[0]
-      const now = new Date().toTimeString().slice(0, 5)
+      const input = {
+        method: paymentMethod,
+        employeeId: selectedEmployee || null,
+        items: cart.map(item => ({ serviceId: item.service.id, quantity: item.qty })),
+      }
+      const details = JSON.stringify(input)
+      if (!sale.current || sale.current.details !== details) sale.current = { id: crypto.randomUUID(), details }
+      const result = await saveCashierSale({ ...input, id: sale.current.id })
+      if ('error' in result) {
+        setError(result.error)
+        return
+      }
 
-      const { data: appt, error } = await supabase
-        .from('appointments')
-        .insert({
-          tenant_id: tenantId,
-          scheduled_date: today,
-          scheduled_start: now,
-          status: 'completed',
-          final_price: total,
-          payment_method: paymentMethod,
-          employee_id: selectedEmployee || null,
-          source: 'cashier',
-        })
-        .select('id')
-        .single()
-
-      if (error || !appt) throw error
-
-      await supabase.from('appointment_services').insert(
-        cart.flatMap(item =>
-          Array.from({ length: item.qty }, () => ({
-            appointment_id: appt.id,
-            service_id: item.service.id,
-            service_name_ar: item.service.name_ar,
-            price: item.service.price,
-          }))
-        )
-      )
-
+      sale.current = null
       setSuccess(true)
       setCart([])
       setTimeout(() => setSuccess(false), 3000)
-    } catch (e) {
-      console.error(e)
+    } catch {
+      setError('تعذّر الاتصال أثناء حفظ البيع. حاولي مرة أخرى.')
     } finally {
+      saving.current = false
       setLoading(false)
     }
   }
@@ -168,6 +160,7 @@ export function CashierClient({ services, employees, tenantId }: Props) {
         </div>
 
         {/* Service Grid */}
+        {loadFailed && <p role="alert" className={ui.error}>تعذّر تحميل الخدمات. حدّثي الصفحة وحاولي مرة أخرى.</p>}
         <div className={styles.products}>
           {filtered.map(service => {
             const inCart = cart.find(i => i.service.id === service.id)
@@ -249,7 +242,7 @@ export function CashierClient({ services, employees, tenantId }: Props) {
                     </button>
                   </div>
                   <span style={{ fontSize: 13, fontWeight: 700, color: '#1a0f0a', minWidth: 52, textAlign: 'left' }}>
-                    {(item.service.price * item.qty).toFixed(0)} ر.س
+                    {formatCurrency(item.service.price * item.qty)}
                   </span>
                   <button onClick={() => updateQty(item.service.id, -item.qty)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#dc2626', padding: 2 }}>
                     <X size={12} />
@@ -267,6 +260,7 @@ export function CashierClient({ services, employees, tenantId }: Props) {
             <label style={{ fontSize: 11, fontWeight: 700, color: '#a89080', display: 'block', marginBottom: 4 }}>الموظفة</label>
             <select
               value={selectedEmployee}
+              disabled={loading}
               onChange={e => setSelectedEmployee(e.target.value)}
               style={{
                 width: '100%', padding: '8px 10px', borderRadius: 8,
@@ -287,6 +281,7 @@ export function CashierClient({ services, employees, tenantId }: Props) {
                 <button
                   key={method}
                   onClick={() => setPaymentMethod(method)}
+                  disabled={loading}
                   style={{
                     padding: '8px 0', borderRadius: 8, fontSize: 12, fontWeight: 700,
                     border: `1.5px solid ${paymentMethod === method ? p : 'rgba(26,15,10,0.1)'}`,
@@ -303,10 +298,11 @@ export function CashierClient({ services, employees, tenantId }: Props) {
           </div>
 
           {/* Total + checkout */}
+          {error && <p role="alert" className={ui.error}>{error}</p>}
           <div style={{ borderTop: '1px solid rgba(26,15,10,0.08)', paddingTop: 12 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12 }}>
               <span style={{ fontSize: 13, fontWeight: 700, color: '#6b5040' }}>الإجمالي</span>
-              <span style={{ fontSize: 20, fontWeight: 900, color: '#1a0f0a', letterSpacing: '-0.02em' }}>{total.toFixed(0)} ر.س</span>
+              <span style={{ fontSize: 20, fontWeight: 900, color: '#1a0f0a', letterSpacing: '-0.02em' }}>{formatCurrency(total)}</span>
             </div>
             {success ? (
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '12px 0', backgroundColor: '#f0fdf4', borderRadius: 8 }}>
@@ -325,7 +321,7 @@ export function CashierClient({ services, employees, tenantId }: Props) {
                   fontFamily: 'inherit', letterSpacing: '-0.01em',
                 }}
               >
-                {loading ? 'جارٍ الحفظ...' : `إتمام الدفع · ${total.toFixed(0)} ر.س`}
+                {loading ? 'جارٍ الحفظ...' : `تسجيل البيع · ${formatCurrency(total)}`}
               </button>
             )}
           </div>

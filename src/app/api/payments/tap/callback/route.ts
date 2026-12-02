@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createServiceRoleClient } from '@/lib/supabase/server'
+import { recordTapPayment, retrieveTapCharge } from '@/lib/server/tap-payments'
 
 export async function GET(req: NextRequest) {
   const { searchParams } = req.nextUrl
@@ -14,28 +14,8 @@ export async function GET(req: NextRequest) {
   const tapKey = process.env.TAP_SECRET_KEY
   if (tapKey) {
     try {
-      const res = await fetch(`https://api.tap.company/v2/charges/${tapId}`, {
-        headers: { 'Authorization': `Bearer ${tapKey}` },
-      })
-      const charge = await res.json()
-
-      if (charge.status === 'CAPTURED') {
-        const supabase = await createServiceRoleClient()
-        await supabase
-          .from('appointments')
-          .update({ status: 'confirmed', payment_status: 'paid' })
-          .eq('id', appointmentId)
-
-        await supabase.from('payments').upsert({
-          appointment_id: appointmentId,
-          amount: charge.amount,
-          currency: charge.currency,
-          payment_method: 'online',
-          status: 'paid',
-          tap_charge_id: tapId,
-          idempotency_key: tapId,
-        }, { onConflict: 'idempotency_key' })
-      }
+      const charge = await retrieveTapCharge(tapId, tapKey)
+      if (charge?.metadata?.appointment_id === appointmentId) await recordTapPayment(charge)
     } catch (e) {
       console.error('Tap callback verification failed:', e)
     }
