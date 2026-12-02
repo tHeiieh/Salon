@@ -162,9 +162,16 @@ async function paymentsReport({ admin, tenantId, demo }: ReportContext, params: 
     if (revenue) query = query.eq('status', 'paid')
     return query.order('created_at', { ascending: false }).order('id').range(start, end)
   })
-  const selected = payments.map(payment => ({ ...payment, source: getPaymentSource(payment), test: isTestPayment(payment.metadata) }))
+  const selected = payments.map(payment => ({
+    ...payment,
+    source: getPaymentSource(payment),
+    test: isTestPayment(payment.metadata),
+    sample: (payment.metadata as { report_sample?: boolean } | null)?.report_sample === true,
+  }))
     .filter(payment => matching(param(params, 'method'), payment.payment_method) && matching(param(params, 'source'), payment.source)
-      && (revenue ? payment.source !== 'other' && !payment.test : matching(param(params, 'status'), payment.status)))
+      && (revenue ? payment.source !== 'other' && (!payment.test || payment.sample) : matching(param(params, 'status'), payment.status)))
+  const collected = selected.filter(payment => !payment.sample)
+  const samples = selected.filter(payment => payment.sample)
   const tone = (status: string) => status === 'paid' ? 'good' : status === 'pending' ? 'warn' : status === 'failed' ? 'bad' : 'neutral'
   const methods = { ...paymentMethods }
   for (const payment of payments) methods[payment.payment_method] ??= payment.payment_method
@@ -176,9 +183,14 @@ async function paymentsReport({ admin, tenantId, demo }: ReportContext, params: 
     ],
     columns: ['التاريخ', 'المرجع', 'العميل أو البيان', 'المصدر', 'طريقة الدفع', 'المبلغ', ...(revenue ? [] : ['الحالة'])],
     stats: revenue ? [
-      { label: 'إجمالي الإيرادات المحصّلة', value: totals(selected) },
-      { label: 'نقاط البيع', value: totals(selected.filter(payment => payment.source === 'cashier')) },
-      { label: 'الدفع الإلكتروني', value: totals(selected.filter(payment => payment.source === 'online')) },
+      { label: 'إجمالي الإيرادات المحصّلة', value: totals(collected) },
+      { label: 'نقاط البيع', value: totals(collected.filter(payment => payment.source === 'cashier')) },
+      { label: 'الدفع الإلكتروني', value: totals(collected.filter(payment => payment.source === 'online')) },
+      ...(samples.length ? [
+        { label: 'إجمالي الأمثلة التجريبية', value: totals(samples) },
+        { label: 'نقاط البيع التجريبية', value: totals(samples.filter(payment => payment.source === 'cashier')) },
+        { label: 'الدفع الإلكتروني التجريبي', value: totals(samples.filter(payment => payment.source === 'online')) },
+      ] : []),
     ] : [
       count('العمليات المسجّلة', selected.length),
       count('تم الدفع', selected.filter(payment => payment.status === 'paid').length),
@@ -198,10 +210,11 @@ async function paymentsReport({ admin, tenantId, demo }: ReportContext, params: 
       return {
         id: payment.id,
         cells: [date(payment.created_at), reference, text(details),
-          paymentSources[payment.source], methodLabel, totals([payment]), ...(revenue ? [] : [badge(payment.test ? `${statusLabel} · تجريبية` : statusLabel, tone(payment.status))])],
+          payment.sample ? badge(`${paymentSources[payment.source]} · تجريبي`, 'warn') : paymentSources[payment.source],
+          methodLabel, totals([payment]), ...(revenue ? [] : [badge(payment.test || payment.sample ? `${statusLabel} · تجريبية` : statusLabel, tone(payment.status))])],
       }
     }),
-    note: revenue ? 'يشمل المبالغ المدفوعة المسجّلة من المصدرين. تُستبعد العمليات المعلّمة كتجريبية أو مستردّة.' : undefined,
+    note: revenue ? 'الإيرادات المحصّلة تشمل المدفوعات من المصدرين. تظهر أمثلة الصالون التجريبي في إجمالياتها الخاصة.' : undefined,
   }
 }
 
