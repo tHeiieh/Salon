@@ -1,12 +1,14 @@
 import Link from 'next/link'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, FlaskConical } from 'lucide-react'
 import { getSalonDashboardContext } from '@/lib/server/getAuthContext'
-import { reports, reportsPath } from './catalog'
+import { reportHref, reports, reportsPath, type SearchParams } from './catalog'
+import { DemoNotice } from './DemoNotice'
 import ui from '../operations.module.css'
 import styles from './reports.module.css'
 
-export default async function ReportsPage() {
+export default async function ReportsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   await getSalonDashboardContext()
+  const demo = (await searchParams).demo === '1'
 
   return (
     <div className={ui.page}>
@@ -16,10 +18,14 @@ export default async function ReportsPage() {
           <h1>التقارير</h1>
           <p className={styles.subtitle}>اختاري تقريرًا لمراجعة الأرقام وتصفية السجلات.</p>
         </div>
+        {!demo && <Link className={ui.secondary} href={reportHref(reportsPath, true)}>
+          <FlaskConical size={16} aria-hidden="true" /> تجربة ببيانات نموذجية
+        </Link>}
       </header>
+      {demo && <DemoNotice exitHref={reportsPath} />}
       <div className={styles.catalog}>
         {Object.entries(reports).map(([slug, report]) => (
-          <Link key={slug} className={styles.reportCard} href={`${reportsPath}/${slug}`}>
+          <Link key={slug} className={styles.reportCard} href={reportHref(`${reportsPath}/${slug}`, demo)}>
             <span className={styles.icon}><report.icon size={22} aria-hidden="true" /></span>
             <div>
               <h2>تقرير {report.title}</h2>

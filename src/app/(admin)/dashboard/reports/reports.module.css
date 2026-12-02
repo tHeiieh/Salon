@@ -30,3 +30,6 @@
 .insight h2 { margin: 0 0 10px; font-size: 15px; }
 .insight ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .insight li { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; }
+.demoNotice { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 12px 16px; border: 1px solid #e8cd9f; border-radius: 12px; background: #fff5e5; color: #63451e; }
+.demoNotice strong { display: flex; align-items: center; gap: 7px; font-size: 14px; }
+.demoNotice p { margin: 3px 0 0; font-size: 13px; }

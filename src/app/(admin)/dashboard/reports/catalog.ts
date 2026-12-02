@@ -14,6 +14,10 @@ export const reports = {
 export type ReportKind = keyof typeof reports
 export type SearchParams = Record<string, string | string[] | undefined>
 
+export function reportHref(path: string, demo: boolean) {
+  return demo ? `${path}?demo=1` : path
+}
+
 export function isReportKind(value: string): value is ReportKind {
   return Object.hasOwn(reports, value)
 }

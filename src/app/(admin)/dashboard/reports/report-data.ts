@@ -5,8 +5,10 @@ import { getPaymentSource, isTestPayment, paymentMethods, paymentSources, paymen
 import { EXPENSE_TYPES, PAYMENT_STATUSES, RECIPIENT_TYPES, readExpenseDetails, type Expense } from '../expenses/expense'
 import type { StockItem } from '../stock/stock'
 import type { ReportKind, SearchParams } from './catalog'
+import { createReportDemo, type ReportDemo } from './demo-data'
 
 type Context = Awaited<ReturnType<typeof getSalonDashboardContext>>
+type ReportContext = Context & { demo?: ReportDemo }
 type Option = { value: string; label: string }
 export type Filter = { name: string; label: string; options?: Option[]; type?: 'date' | 'search' }
 type Badge = { text: string; tone: 'good' | 'warn' | 'bad' | 'neutral' }
@@ -42,6 +44,10 @@ export function param(params: SearchParams, key: string) {
 
 const nowInSalon = () => localDay.format(new Date())
 const midnight = (day: string) => `${day}T00:00:00+03:00`
+
+function withinPeriod(value: string | null, from: string, to: string) {
+  return value !== null && value.slice(0, 10) >= from && value.slice(0, 10) <= to
+}
 
 function plusDays(day: string, days: number) {
   const date = new Date(`${day}T00:00:00Z`)
@@ -84,8 +90,8 @@ function totals(rows: MoneyRow[]) {
   return [...byCurrency].sort().map(([currency, cents]) => formatCurrency(cents / 100, currency)).join(' · ') || formatCurrency(0)
 }
 
-async function stockReport({ admin, tenantId }: Context, params: SearchParams): Promise<ReportData> {
-  const items: StockItem[] = await readRows((start, end) => admin.from('stock_items')
+async function stockReport({ admin, tenantId, demo }: ReportContext, params: SearchParams): Promise<ReportData> {
+  const items: StockItem[] = demo?.stock ?? await readRows((start, end) => admin.from('stock_items')
     .select('id,name,category,quantity,unit,value,alert_threshold,is_active')
     .eq('tenant_id', tenantId).order('name').order('id').range(start, end))
   const category = param(params, 'category')
@@ -117,8 +123,8 @@ async function stockReport({ admin, tenantId }: Context, params: SearchParams): 
   }
 }
 
-async function expensesReport({ admin, tenantId }: Context, params: SearchParams, from: string, to: string): Promise<ReportData> {
-  const expenses: Expense[] = await readRows((start, end) => admin.from('expenses')
+async function expensesReport({ admin, tenantId, demo }: ReportContext, params: SearchParams, from: string, to: string): Promise<ReportData> {
+  const expenses: Expense[] = demo?.expenses.filter(expense => withinPeriod(expense.created_at, from, to)) ?? await readRows((start, end) => admin.from('expenses')
     .select('id,reference_number,expense_type,total_amount,due_date,payment_status,notes,created_at')
     .eq('tenant_id', tenantId).gte('created_at', midnight(from)).lt('created_at', midnight(plusDays(to, 1)))
     .order('created_at', { ascending: false }).order('id').range(start, end))
@@ -147,8 +153,9 @@ async function expensesReport({ admin, tenantId }: Context, params: SearchParams
   }
 }
 
-async function paymentsReport({ admin, tenantId }: Context, params: SearchParams, from: string, to: string, revenue: boolean): Promise<ReportData> {
-  const payments = await readRows((start, end) => {
+async function paymentsReport({ admin, tenantId, demo }: ReportContext, params: SearchParams, from: string, to: string, revenue: boolean): Promise<ReportData> {
+  const payments = demo?.payments.filter(payment => withinPeriod(payment.created_at, from, to) && (!revenue || payment.status === 'paid'))
+    ?? await readRows((start, end) => {
     let query = admin.from('payments')
       .select('id,amount,currency,payment_method,status,tap_charge_id,metadata,created_at,appointment:appointments(id,booking_number,customer:customers(name))')
       .eq('tenant_id', tenantId).gte('created_at', midnight(from)).lt('created_at', midnight(plusDays(to, 1)))
@@ -179,7 +186,7 @@ async function paymentsReport({ admin, tenantId }: Context, params: SearchParams
     ],
     rows: selected.map(payment => {
       const appointment = related(payment.appointment)
-      const reference = appointment ? { text: appointment.booking_number, href: `/dashboard/appointments/${appointment.id}` }
+      const reference = appointment ? (demo ? appointment.booking_number : { text: appointment.booking_number, href: `/dashboard/appointments/${appointment.id}` })
         : payment.tap_charge_id || `${payment.source === 'cashier' ? 'POS-' : ''}${payment.id.slice(0, 8).toUpperCase()}`
       const statusLabel = paymentStatuses[payment.status as keyof typeof paymentStatuses] ?? payment.status
       const methodLabel = paymentMethods[payment.payment_method] ?? payment.payment_method
@@ -198,8 +205,9 @@ async function paymentsReport({ admin, tenantId }: Context, params: SearchParams
   }
 }
 
-async function bookingsReport({ admin, tenantId }: Context, params: SearchParams, from: string, to: string): Promise<ReportData> {
-  const appointments = await readRows((start, end) => admin.from('appointments')
+async function bookingsReport({ admin, tenantId, demo }: ReportContext, params: SearchParams, from: string, to: string): Promise<ReportData> {
+  const appointments = demo?.bookings.filter(appointment => withinPeriod(appointment.scheduled_date, from, to))
+    ?? await readRows((start, end) => admin.from('appointments')
     .select('id,booking_number,scheduled_date,scheduled_start,status,final_price,employee_id,customer:customers(name),employee:employees(name_ar),services:appointment_services(service_name_ar)')
     .eq('tenant_id', tenantId).gte('scheduled_date', from).lte('scheduled_date', to)
     .order('scheduled_date', { ascending: false }).order('scheduled_start', { ascending: false }).order('id').range(start, end))
@@ -226,7 +234,7 @@ async function bookingsReport({ admin, tenantId }: Context, params: SearchParams
       count('الملغاة', selected.filter(row => row.status === 'cancelled').length)],
     rows: selected.map(row => ({
       id: row.id,
-      cells: [{ text: row.booking_number, href: `/dashboard/appointments/${row.id}` }, `${date(row.scheduled_date)} · ${row.scheduled_start.slice(0, 5)}`,
+      cells: [demo ? row.booking_number : { text: row.booking_number, href: `/dashboard/appointments/${row.id}` }, `${date(row.scheduled_date)} · ${row.scheduled_start.slice(0, 5)}`,
         text(related(row.customer)?.name), text(related(row.employee)?.name_ar), text(row.services?.map(service => service.service_name_ar).join('، ')),
         formatCurrency(amount(row.final_price)), badge(APPOINTMENT_STATUS_AR[row.status] ?? row.status, row.status === 'completed' ? 'good' : row.status === 'cancelled' ? 'bad' : 'neutral')],
     })),
@@ -234,12 +242,15 @@ async function bookingsReport({ admin, tenantId }: Context, params: SearchParams
   }
 }
 
-async function customersReport({ admin, tenantId }: Context, params: SearchParams): Promise<ReportData> {
+async function customersReport({ admin, tenantId, demo }: ReportContext, params: SearchParams): Promise<ReportData> {
   const today = nowInSalon()
   const newFrom = plusDays(today, -29)
   const newSince = Date.parse(midnight(newFrom))
   const activeFrom = plusDays(today, -89)
-  const [customers, visits] = await Promise.all([
+  const [customers, visits] = demo ? [
+    demo.customers,
+    demo.bookings.filter(booking => booking.status === 'completed' && withinPeriod(booking.scheduled_date, activeFrom, today)),
+  ] : await Promise.all([
     readRows((start, end) => admin.from('customers').select('id,name,phone,created_at')
       .eq('tenant_id', tenantId).order('created_at', { ascending: false }).order('id').range(start, end)),
     readRows((start, end) => admin.from('appointments').select('id,customer_id,scheduled_date')
@@ -273,13 +284,14 @@ async function customersReport({ admin, tenantId }: Context, params: SearchParam
   }
 }
 
-export async function loadReport(kind: ReportKind, context: Context, params: SearchParams, from: string, to: string) {
+export async function loadReport(kind: ReportKind, context: Context, params: SearchParams, from: string, to: string, demo = false) {
+  const reportContext = demo ? { ...context, demo: createReportDemo(nowInSalon(), plusDays) } : context
   switch (kind) {
-    case 'stock': return stockReport(context, params)
-    case 'expenses': return expensesReport(context, params, from, to)
-    case 'payments': return paymentsReport(context, params, from, to, false)
-    case 'bookings': return bookingsReport(context, params, from, to)
-    case 'customers': return customersReport(context, params)
-    case 'revenue': return paymentsReport(context, params, from, to, true)
+    case 'stock': return stockReport(reportContext, params)
+    case 'expenses': return expensesReport(reportContext, params, from, to)
+    case 'payments': return paymentsReport(reportContext, params, from, to, false)
+    case 'bookings': return bookingsReport(reportContext, params, from, to)
+    case 'customers': return customersReport(reportContext, params)
+    case 'revenue': return paymentsReport(reportContext, params, from, to, true)
   }
 }

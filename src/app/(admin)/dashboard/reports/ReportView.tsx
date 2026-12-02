@@ -1,7 +1,8 @@
 import Link from 'next/link'
 import { ChevronLeft } from 'lucide-react'
 import { getSalonDashboardContext } from '@/lib/server/getAuthContext'
-import { reports, reportsPath, type ReportKind, type SearchParams } from './catalog'
+import { reportHref, reports, reportsPath, type ReportKind, type SearchParams } from './catalog'
+import { DemoNotice } from './DemoNotice'
 import { getDateFilters, loadReport, param, type ReportData } from './report-data'
 import ui from '../operations.module.css'
 import styles from './reports.module.css'
@@ -13,11 +14,12 @@ export async function ReportView({ kind, params, paymentsLedger = false }: { kin
   const context = await getSalonDashboardContext()
   const report = reports[kind]
   const path = paymentsLedger ? '/dashboard/payments' : `${reportsPath}/${kind}`
+  const demo = params.demo === '1'
   const dates = getDateFilters(kind, params)
   let data: ReportData | undefined
   if (!dates.invalid) {
     try {
-      data = await loadReport(kind, context, params, dates.values.from ?? '', dates.values.to ?? '')
+      data = await loadReport(kind, context, params, dates.values.from ?? '', dates.values.to ?? '', demo)
     } catch (error) {
       console.error(`Failed to load ${kind} report`, error)
     }
@@ -25,6 +27,7 @@ export async function ReportView({ kind, params, paymentsLedger = false }: { kin
 
   const filters = [...dates.filters, ...(data?.filters ?? [])]
   const values = new URLSearchParams()
+  if (demo) values.set('demo', '1')
   for (const filter of filters) {
     const value = param(params, filter.name)
     if (value) values.set(filter.name, value)
@@ -45,20 +48,21 @@ export async function ReportView({ kind, params, paymentsLedger = false }: { kin
       <header className={ui.heading}>
         <div>
           <nav className={styles.breadcrumb} aria-label="مسار الصفحة">
-            <Link href={reportsPath}>التقارير</Link><ChevronLeft size={14} aria-hidden="true" />{report.title}
+            <Link href={reportHref(reportsPath, demo)}>التقارير</Link><ChevronLeft size={14} aria-hidden="true" />{report.title}
           </nav>
           <h1>{paymentsLedger ? 'سجل المدفوعات' : `تقرير ${report.title}`}</h1>
           <p className={styles.subtitle}>{report.description}</p>
         </div>
         <div className={ui.controls}>
           {(kind === 'payments' || kind === 'revenue') && (
-            <Link className={ui.secondary} href={kind === 'payments' ? `${reportsPath}/revenue` : `${reportsPath}/payments`}>
+            <Link className={ui.secondary} href={reportHref(`${reportsPath}/${kind === 'payments' ? 'revenue' : 'payments'}`, demo)}>
               {kind === 'payments' ? 'تقرير الإيرادات' : 'تقرير المدفوعات'}
             </Link>
           )}
-          {!paymentsLedger && <Link className={ui.secondary} href={report.action}>{kind === 'revenue' ? 'فتح الكاشير' : `فتح ${report.title}`}</Link>}
+          {!paymentsLedger && !demo && <Link className={ui.secondary} href={report.action}>{kind === 'revenue' ? 'فتح الكاشير' : `فتح ${report.title}`}</Link>}
         </div>
       </header>
+      {demo && <DemoNotice exitHref={path} />}
 
       {data && (
         <dl className={ui.stats}>
@@ -73,6 +77,7 @@ export async function ReportView({ kind, params, paymentsLedger = false }: { kin
         </div>
         {filters.length > 0 && (
           <form action={path} method="get" className={`${ui.filters} ${styles.filters}`} aria-label="فلاتر التقرير">
+            {demo && <input type="hidden" name="demo" value="1" />}
             {filters.map(filter => {
               const dateValue = filter.name === 'from' ? dates.values.from : filter.name === 'to' ? dates.values.to : undefined
               return (
@@ -91,7 +96,7 @@ export async function ReportView({ kind, params, paymentsLedger = false }: { kin
             })}
             <div className={styles.filterActions}>
               <button className={ui.primary} type="submit">تطبيق</button>
-              <Link className={ui.secondary} href={path}>إعادة ضبط</Link>
+              <Link className={ui.secondary} href={reportHref(path, demo)}>إعادة ضبط</Link>
             </div>
           </form>
         )}
