@@ -5,17 +5,16 @@ import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { Modal, FormActions } from '@/components/dashboard/Modal'
 import { STAFF_JOBS, STAFF_JOB_KEYS, type StaffJob } from '@/lib/staff-jobs'
 import { saveEmployee, deleteEmployee } from './actions'
-import { ShiftEditor } from './ShiftEditor'
+import { ShiftEditor, type Shift } from './ShiftEditor'
 import styles from '../operations.module.css'
 
-const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت']
 const EMPTY_FORM = { name_ar: '', name_en: '', phone: '', job: 'specialist' as StaffJob, is_active: true }
 
 export type TeamEmployee = {
   id: string
   name_en: string | null
   phone: string | null
-  schedules: { day_of_week: number; is_working: boolean; start_time: string; end_time: string }[] | null
+  schedules: Shift[] | null
 }
 
 type Member = { id: string; name: string; job: StaffJob; active: boolean; employee: TeamEmployee | null }
@@ -114,19 +113,18 @@ export function EmployeesClient({ members, canEditShifts, loadFailed = false }: 
             </div>
             <div className={styles.reportTable}>
               {visible.length ? <table>
-                <thead><tr>{['الموظف', 'الدور الوظيفي', 'الحالة', 'أيام العمل', 'الإجراءات'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+                <thead><tr>{['الموظف', 'الدور الوظيفي', 'الحالة', 'ساعات العمل', 'الإجراءات'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
                 <tbody>
-                  {visible.map(member => {
-                    const workingDays = member.employee?.schedules?.filter(day => day.is_working)
-                      .map(day => DAYS[day.day_of_week]).filter(Boolean)
-                    return (
+                  {visible.map(member => (
                       <tr key={member.id}>
                         <td><strong>{member.name}</strong>{member.employee?.phone && <small><bdi>{member.employee.phone}</bdi></small>}</td>
                         <td>{STAFF_JOBS[member.job]}</td>
                         <td><span className={styles.paymentBadge} data-status={member.active ? 'paid' : 'unpaid'}>{member.active ? 'نشط' : 'غير نشط'}</span></td>
                         <td>
-                          {workingDays?.length ? workingDays.join('، ') : '—'}
-                          {canEditShifts && member.employee && <ShiftEditor employeeId={member.employee.id} schedules={member.employee.schedules ?? []} days={DAYS} />}
+                          {member.employee ? (
+                            <ShiftEditor employeeId={member.employee.id} employeeName={member.name}
+                              schedules={member.employee.schedules ?? []} canEdit={canEditShifts} />
+                          ) : '—'}
                         </td>
                         <td>
                           {member.employee ? <div className={styles.controls}>
@@ -135,8 +133,7 @@ export function EmployeesClient({ members, canEditShifts, loadFailed = false }: 
                           </div> : <span className={styles.muted}>حساب مستخدم</span>}
                         </td>
                       </tr>
-                    )
-                  })}
+                  ))}
                 </tbody>
               </table> : <p className={styles.empty}>{members.length ? 'لا يوجد موظفون مطابقون.' : 'لا يوجد موظفون مسجلون.'}</p>}
             </div>

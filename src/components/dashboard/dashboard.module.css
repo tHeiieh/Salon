@@ -48,6 +48,7 @@
 .readAll { color: #87534b; font-size: 12px; cursor: pointer; }
 .inboxItem { display: block; margin-top: 6px; border-radius: 6px; padding: 8px; color: inherit; background: #faf8f5; text-decoration: none; }
 .inboxItem[data-unread="true"] { background: #fae9e5; }
+.inboxAll { display: block; text-align: center; padding-top: 10px; color: #87534b; font-weight: 700; }
 @media (max-width: 540px) {
   .inboxPanel { position: fixed; top: 62px; left: 12px; right: 12px; width: auto; }
 }

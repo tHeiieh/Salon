@@ -1,0 +1,15 @@
+.schedule { display: grid; gap: 5px; min-width: 174px; }
+.hours { list-style: none; padding: 0; margin: 0; }
+.hours li { display: flex; justify-content: space-between; gap: 10px; padding-block: 2px; font-size: 12px; }
+.hours bdi { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.total { margin: 0; color: #694e43; font-size: 12px; font-weight: 750; }
+.edit { justify-self: start; padding: 4px 0; color: #87534b; font-weight: 750; text-decoration: underline; cursor: pointer; }
+.description { margin: 0 0 8px; color: #695247; font-size: 13px; }
+.days { margin: 0; padding: 0; border: 0; }
+.day { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 7px 16px; border-bottom: 1px solid #eee3db; padding-block: 7px; }
+.dayLabel, .timeFields, .timeFields label { display: flex; align-items: center; gap: 8px; }
+.dayLabel { min-width: 95px; font-weight: 700; }
+.timeFields { flex-wrap: wrap; }
+.timeFields input { border: 1px solid #dacbc1; border-radius: 6px; padding: 3px; background: #fffdf9; direction: ltr; }
+.day > .description { margin: 0; }
+.error { color: #9f2728; margin: 12px 0 0; }

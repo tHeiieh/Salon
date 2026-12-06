@@ -4,7 +4,7 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import {
-  BarChart2, Calendar, CreditCard, LayoutDashboard, LogOut, Package, Palette,
+  BarChart2, Bell, Calendar, CreditCard, LayoutDashboard, LogOut, Package, Palette,
   PanelRightClose, PanelRightOpen, Receipt, Scissors, Settings, ShoppingCart,
   Sparkles, UserCheck, Users, X,
 } from 'lucide-react'
@@ -15,6 +15,7 @@ const NAV_GROUPS = [
   { label: 'المواعيد والعملاء', items: [
     { href: '/dashboard', icon: LayoutDashboard, label: 'نظرة عامة' },
     { href: '/dashboard/appointments', icon: Calendar, label: 'الحجوزات' },
+    { href: '/dashboard/notifications', icon: Bell, label: 'الإشعارات' },
     { href: '/dashboard/customers', icon: Users, label: 'العملاء' },
     { href: '/dashboard/cashier', icon: ShoppingCart, label: 'نقطة البيع' },
   ] },

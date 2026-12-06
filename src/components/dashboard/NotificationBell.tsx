@@ -5,10 +5,11 @@ import { Bell } from 'lucide-react'
 import Link from 'next/link'
 import styles from './dashboard.module.css'
 import { usePathname } from 'next/navigation'
-import { getBookingNotifications, markBookingNotificationsRead } from './bookingNotifications'
+import { getBookingNotifications, markAllBookingNotificationsRead } from './bookingNotifications'
+import { bookingNotificationsChanged, bookingNotificationTitle, notificationDateTime, type BookingNotification } from './bookingNotificationText'
 
 export function NotificationBell() {
-  const [events, setEvents] = useState<Awaited<ReturnType<typeof getBookingNotifications>>>([])
+  const [events, setEvents] = useState<BookingNotification[]>([])
   const [open, setOpen] = useState(false)
   const [error, setError] = useState('')
   const [loaded, setLoaded] = useState(false)
@@ -23,7 +24,7 @@ export function NotificationBell() {
     try {
       const feed = await getBookingNotifications()
       if (sequence !== request.current) return
-      setEvents(feed)
+      setEvents(feed.events)
       setLoaded(true)
       setError('')
     } catch {
@@ -35,7 +36,13 @@ export function NotificationBell() {
     void refresh()
     const timer = window.setInterval(() => { if (!document.hidden) void refresh() }, 30000)
     window.addEventListener('focus', refresh)
-    return () => { ++request.current; clearInterval(timer); window.removeEventListener('focus', refresh) }
+    window.addEventListener(bookingNotificationsChanged, refresh)
+    return () => {
+      ++request.current
+      clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+      window.removeEventListener(bookingNotificationsChanged, refresh)
+    }
   }, [refresh, pathname])
 
   useEffect(() => {
@@ -50,8 +57,8 @@ export function NotificationBell() {
   async function markRead() {
     setSaving(true)
     try {
-      await markBookingNotificationsRead(events[0].id)
-      await refresh()
+      await markAllBookingNotificationsRead()
+      window.dispatchEvent(new Event(bookingNotificationsChanged))
     } catch {
       setError('تعذر حفظ حالة القراءة')
     } finally {
@@ -75,14 +82,16 @@ export function NotificationBell() {
           </div>
           {error && <p role="alert">{error} <button onClick={refresh}>إعادة المحاولة</button></p>}
           {!error && !events.length && <p className="py-4 text-sm text-gray-500">{loaded ? 'لا توجد إشعارات حجوزات' : 'جارٍ التحميل…'}</p>}
-          {events.length > 0 && <p className="mt-1 text-xs text-gray-500">آخر ٢٠ إشعارًا</p>}
-          {events.map(event => (
+          {events.slice(0, 6).map(event => (
             <Link key={event.id} href={`/dashboard/appointments/${event.booking.id}`} onClick={() => setOpen(false)}
               className={styles.inboxItem} data-unread={event.unread}>
-              <strong>{event.title}</strong> <bdi>{event.booking.booking_number}</bdi>
-              <div className="text-xs text-gray-600">موعد الخدمة <bdi>{event.booking.scheduled_date} · {event.booking.scheduled_start.slice(0, 5)}</bdi></div>
+              <strong>{bookingNotificationTitle(event)}</strong> <bdi>{event.booking.booking_number}</bdi>
+              <div className="text-xs text-gray-600">{notificationDateTime(event.time)}</div>
             </Link>
           ))}
+          <Link href="/dashboard/notifications" onClick={() => setOpen(false)} className={styles.inboxAll}>
+            عرض كل الإشعارات
+          </Link>
         </section>
       )}
     </div>

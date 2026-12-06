@@ -7,7 +7,7 @@ import { usePathname } from 'next/navigation'
 import styles from './dashboard.module.css'
 
 const PAGE_NAMES: Record<string, string> = {
-  appointments: 'الحجوزات', cashier: 'نقطة البيع', customers: 'العملاء', services: 'الخدمات',
+  notifications: 'الإشعارات', appointments: 'الحجوزات', cashier: 'نقطة البيع', customers: 'العملاء', services: 'الخدمات',
   employees: 'الموظفون', payments: 'المدفوعات', expenses: 'المصروفات', stock: 'المخزون',
   reports: 'التقارير', branding: 'هوية الصالون', settings: 'الإعدادات',
 }
