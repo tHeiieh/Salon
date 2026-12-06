@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceRoleClient } from '@/lib/supabase/server'
-import { checkSlotAvailability } from '@/lib/scheduling'
-import { calculateVAT, calculateEndTime, formatPhoneSA, VAT_RATE } from '@/lib/utils'
+import { getAvailableSlots } from '@/lib/scheduling'
+import { calculateVAT, calculateEndTime, formatPhoneSA } from '@/lib/utils'
 import { z } from 'zod'
 
 const CreateAppointmentSchema = z.object({
-  tenantId: z.string().uuid(),
+  tenantId: z.guid(),
   customerName: z.string().min(2).max(100),
   customerPhone: z.string().min(9).max(20),
-  services: z.array(z.string().uuid()).min(1),
+  services: z.array(z.guid()).min(1),
   address: z.object({
     city_ar: z.string(),
     city_en: z.string(),
@@ -20,9 +20,9 @@ const CreateAppointmentSchema = z.object({
   }),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   time: z.string().regex(/^\d{2}:\d{2}$/),
-  employeeId: z.string().uuid().nullable().optional(),
+  employeeId: z.guid().nullable().optional(),
   paymentMethod: z.enum(['cash', 'online', 'deposit']),
-  couponId: z.string().uuid().optional().nullable(),
+  couponId: z.guid().optional().nullable(),
 })
 
 export async function POST(req: NextRequest) {
@@ -116,33 +116,16 @@ export async function POST(req: NextRequest) {
     const vatAmount = calculateVAT(subtotal)
     const finalPrice = subtotal + vatAmount
 
-    // 6. Assign employee
-    let employeeId = data.employeeId || null
+    // Revalidate the same service, shift, time-off and travel constraints shown in the picker.
+    const { slots } = await getAvailableSlots({
+      tenantId: data.tenantId,
+      services,
+      date: data.date,
+      employeeId: data.employeeId ?? undefined,
+    })
+    const employeeId = slots.find(slot => slot.time === data.time)?.employeeId
     if (!employeeId) {
-      // Auto-assign: find available employee
-      const serviceIds = services.map((s: { id: string }) => s.id)
-      const { data: employees } = await supabase
-        .from('employees')
-        .select('id, travel_buffer_minutes, employee_services(service_id)')
-        .eq('tenant_id', data.tenantId)
-        .eq('is_active', true)
-
-      for (const emp of (employees || [])) {
-        const empServiceIds = emp.employee_services.map((es: { service_id: string }) => es.service_id)
-        if (!serviceIds.every((sid: string) => empServiceIds.includes(sid))) continue
-        const available = await checkSlotAvailability(
-          data.tenantId, emp.id, data.date, data.time, totalDuration
-        )
-        if (available) { employeeId = emp.id; break }
-      }
-    } else {
-      // Verify slot availability for chosen employee
-      const available = await checkSlotAvailability(
-        data.tenantId, employeeId, data.date, data.time, totalDuration
-      )
-      if (!available) {
-        return NextResponse.json({ error: 'الموعد المختار لم يعد متاحاً' }, { status: 409 })
-      }
+      return NextResponse.json({ error: 'الموعد المختار لم يعد متاحاً' }, { status: 409 })
     }
 
     const scheduledEnd = calculateEndTime(data.time, totalDuration)

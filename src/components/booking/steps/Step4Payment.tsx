@@ -10,6 +10,7 @@ interface Props {
   state: BookingState
   updateState: (u: Partial<BookingState>) => void
   onNext: (bookingId: string) => void
+  manual?: boolean
   primaryColor: string
 }
 
@@ -38,10 +39,10 @@ const labelStyle: React.CSSProperties = {
   display: 'block', fontSize: 13, fontWeight: 500, color: '#374151', marginBottom: 6,
 }
 
-export function Step4Payment({ tenant, state, updateState, onNext, primaryColor }: Props) {
+export function Step4Payment({ tenant, state, updateState, onNext, primaryColor, manual = false }: Props) {
   const PAYMENT_METHODS = [
-    ...BASE_PAYMENT_METHODS,
-    ...(tenant.deposit_percentage > 0 ? [{
+    ...BASE_PAYMENT_METHODS.filter(method => !manual || method.id === 'cash'),
+    ...(!manual && tenant.deposit_percentage > 0 ? [{
       id: 'deposit' as PaymentMethod,
       label: 'عربون مسبق',
       icon: <Wallet size={18} />,
@@ -49,7 +50,7 @@ export function Step4Payment({ tenant, state, updateState, onNext, primaryColor 
     }] : []),
   ]
 
-  const [selectedMethod, setSelectedMethod] = useState<PaymentMethod>('online')
+  const [selectedMethod, setSelectedMethod] = useState<PaymentMethod>(manual ? 'cash' : 'online')
   const [couponCode, setCouponCode] = useState('')
   const [couponError, setCouponError] = useState<string | null>(null)
   const [couponApplied, setCouponApplied] = useState(false)
@@ -140,19 +141,19 @@ export function Step4Payment({ tenant, state, updateState, onNext, primaryColor 
     <div className="page-enter" style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
       <div>
         <h2 style={{ fontSize: 24, fontWeight: 800, color: '#1a1a1a', margin: 0 }}>ملخص الطلب والدفع</h2>
-        <p style={{ color: '#6b7280', fontSize: 13, marginTop: 4 }}>خطوة أخيرة وسيصلك موعدك</p>
+        <p style={{ color: '#6b7280', fontSize: 13, marginTop: 4 }}>{manual ? 'راجعي بيانات العميل قبل تسجيل الحجز' : 'خطوة أخيرة وسيصلك موعدك'}</p>
       </div>
 
       {/* Customer Info */}
       <div style={{ backgroundColor: '#fff', borderRadius: 20, border: '1px solid #f0f0f0', padding: 20 }}>
-        <h3 style={{ fontWeight: 600, fontSize: 15, color: '#1a1a1a', margin: '0 0 16px' }}>بياناتك</h3>
+        <h3 style={{ fontWeight: 600, fontSize: 15, color: '#1a1a1a', margin: '0 0 16px' }}>{manual ? 'بيانات العميل' : 'بياناتك'}</h3>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div>
             <label style={labelStyle}>الاسم الكامل</label>
             <input
               value={customerName}
               onChange={e => setCustomerName(e.target.value)}
-              placeholder="اسمك الكريم"
+              placeholder={manual ? 'اسم العميل' : 'اسمك الكريم'}
               style={inputStyle}
             />
           </div>

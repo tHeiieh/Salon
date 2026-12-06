@@ -32,6 +32,7 @@ export function Step3DateTime({ tenant, state, updateState, onNext, employees, p
 
   useEffect(() => {
     if (!selectedDate) return
+    const controller = new AbortController()
     setLoading(true)
     setSlots([])
     setSelectedSlot(null)
@@ -46,11 +47,12 @@ export function Step3DateTime({ tenant, state, updateState, onNext, employees, p
       params.set('employeeId', selectedEmployee.id)
     }
 
-    fetch(`/api/appointments/availability?${params}`)
+    fetch(`/api/appointments/availability?${params}`, { signal: controller.signal })
       .then(r => r.json())
       .then(d => setSlots(d.slots || []))
-      .catch(() => setSlots([]))
-      .finally(() => setLoading(false))
+      .catch(() => { if (!controller.signal.aborted) setSlots([]) })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false) })
+    return () => controller.abort()
   }, [selectedDate, selectedEmployee, state.tenantId, state.selectedServices])
 
   function handleNext() {
