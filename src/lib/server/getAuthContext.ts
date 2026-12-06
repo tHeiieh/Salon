@@ -22,5 +22,11 @@ export async function getAuthContext() {
 
   if (!profile?.tenant_id) redirect('/auth/login')
 
-  return { user, tenantId: profile.tenant_id as string, admin }
+  return { user, tenantId: profile.tenant_id as string, admin, role: profile.role as string }
+}
+
+export async function getDashboardContext() {
+  const context = await getAuthContext()
+  if (!['salon_owner', 'salon_staff'].includes(context.role)) redirect('/auth/login')
+  return context
 }

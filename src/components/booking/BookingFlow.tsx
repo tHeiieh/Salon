@@ -14,6 +14,7 @@ interface Props {
   initialServices: BookingState['selectedServices']
   allCategories: ServiceCategory[]
   employees: Employee[]
+  onBooked?: (id: string) => void
   onClose: () => void
 }
 
@@ -25,7 +26,7 @@ const STEPS = [
   { id: 5, label: 'تأكيد' },
 ]
 
-export function BookingFlow({ tenant, initialServices, allCategories, employees, onClose }: Props) {
+export function BookingFlow({ tenant, initialServices, allCategories, employees, onClose, onBooked }: Props) {
   const [step, setStep] = useState(1)
   const [bookingState, setBookingState] = useState<BookingState>({
     tenantId: tenant.tenant_id,
@@ -168,7 +169,8 @@ export function BookingFlow({ tenant, initialServices, allCategories, employees,
             tenant={tenant}
             state={bookingState}
             updateState={updateState}
-            onNext={(id) => { setBookingId(id); goNext() }}
+            manual={!!onBooked}
+            onNext={onBooked || ((id) => { setBookingId(id); goNext() })}
             primaryColor={p}
           />
         )}

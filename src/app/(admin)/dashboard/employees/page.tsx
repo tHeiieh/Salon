@@ -1,12 +1,13 @@
 import { getAuthContext } from '@/lib/server/getAuthContext'
 import { Phone } from 'lucide-react'
 import Image from 'next/image'
+import { ShiftEditor } from './ShiftEditor'
 
 const DAYS_AR = ['ح', 'ن', 'ث', 'ع', 'خ', 'ج', 'س']
 const DAYS_FULL = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت']
 
 export default async function EmployeesPage() {
-  const { tenantId, admin } = await getAuthContext()
+  const { tenantId, admin, role } = await getAuthContext()
 
   const { data: employees } = await admin
     .from('employees')
@@ -24,7 +25,7 @@ export default async function EmployeesPage() {
         <h1 style={{ fontSize: 24, fontWeight: 700, color: '#1a1a1a', margin: 0 }}>الموظفات</h1>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 16 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))', gap: 16 }}>
         {!employees?.length ? (
           <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '64px 0', color: '#aaa' }}>
             <div style={{ marginBottom: 12, display: 'flex', justifyContent: 'center' }}>
@@ -97,7 +98,7 @@ export default async function EmployeesPage() {
                       return (
                         <div
                           key={i}
-                          title={DAYS_FULL[i]}
+                          title={schedule?.is_working ? `${DAYS_FULL[i]} ${schedule.start_time.slice(0, 5)} – ${schedule.end_time.slice(0, 5)}` : `${DAYS_FULL[i]} إجازة`}
                           style={{
                             width: 28, height: 28, borderRadius: 8,
                             display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -138,6 +139,7 @@ export default async function EmployeesPage() {
                   )}
                 </div>
               </div>
+              {role === 'salon_owner' && <ShiftEditor employeeId={emp.id} schedules={emp.schedules} days={DAYS_FULL} />}
             </div>
           ))
         )}

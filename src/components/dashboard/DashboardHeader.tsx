@@ -1,6 +1,6 @@
 'use client'
 
-import { Bell } from 'lucide-react'
+import { NotificationBell } from './NotificationBell'
 import { format } from 'date-fns'
 import { ar } from 'date-fns/locale'
 
@@ -32,27 +32,7 @@ export function DashboardHeader({ userProfile }: Props) {
         </h2>
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <div style={{ position: 'relative' }}>
-          <button
-            style={{
-              width: 36, height: 36, borderRadius: 10, border: 'none',
-              backgroundColor: '#f5f5f5', cursor: 'pointer',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              color: '#666',
-              transition: 'background-color 0.15s',
-            }}
-            onMouseEnter={e => (e.currentTarget.style.backgroundColor = '#ebebeb')}
-            onMouseLeave={e => (e.currentTarget.style.backgroundColor = '#f5f5f5')}
-          >
-            <Bell size={16} />
-          </button>
-          <span style={{
-            position: 'absolute', top: 7, right: 7,
-            width: 7, height: 7, borderRadius: '50%',
-            backgroundColor: '#ef4444',
-            border: '1.5px solid #fff',
-          }} />
-        </div>
+        <NotificationBell />
         <div style={{
           width: 36, height: 36, borderRadius: 10,
           backgroundImage: 'linear-gradient(135deg, #C2847A 0%, #D4A96A 100%)',

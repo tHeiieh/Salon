@@ -24,7 +24,7 @@ const STATUS_CONFIG: Record<string, { label: string; bg: string; color: string }
 export default async function AppointmentsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; date?: string }>
+  searchParams: Promise<{ status?: string; date?: string; booking?: string }>
 }) {
   const params = await searchParams
   const { tenantId, admin } = await getAuthContext()
@@ -43,6 +43,7 @@ export default async function AppointmentsPage({
     .order('scheduled_start', { ascending: true })
     .limit(100)
 
+  if (params.booking) query = query.eq('id', params.booking)
   if (params.status) query = query.eq('status', params.status)
   if (params.date) query = query.eq('scheduled_date', params.date)
 
@@ -52,6 +53,9 @@ export default async function AppointmentsPage({
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <h1 style={{ fontSize: 24, fontWeight: 700, color: '#1a1a1a', margin: 0 }}>المواعيد</h1>
+        <Link href="/dashboard/appointments/new" style={{ background: '#985f56', color: '#fff', borderRadius: 10, padding: '9px 16px', fontWeight: 600 }}>
+          حجز جديد
+        </Link>
       </div>
 
       {/* Status filters */}
@@ -106,7 +110,7 @@ export default async function AppointmentsPage({
               return (
                 <Link
                   key={appt.id}
-                  href={`/dashboard/appointments/${appt.id}`}
+                  href={`/dashboard/appointments?booking=${appt.id}`}
                   style={{
                     display: 'flex', alignItems: 'center', gap: 16,
                     padding: '14px 20px', textDecoration: 'none',
@@ -123,7 +127,7 @@ export default async function AppointmentsPage({
                   </div>
                   <div style={{ flex: 1, overflow: 'hidden' }}>
                     <p style={{ fontSize: 14, fontWeight: 500, color: '#1a1a1a', margin: 0 }}>
-                      {appt.customer?.name}
+                      {appt.customer?.name} {params.booking && <small dir="ltr">{appt.booking_number}</small>}
                     </p>
                     <p style={{ fontSize: 12, color: '#888', margin: '2px 0 0 0', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {appt.services?.map((s: { service_name_ar: string }) => s.service_name_ar).join(' • ')}
