@@ -23,13 +23,12 @@ export function formatDate(date: string | Date, formatStr = 'PPP', locale: 'ar' 
 
 export function formatTime(time: string, locale: 'ar' | 'en' = 'ar') {
   const [hours, minutes] = time.split(':').map(Number)
-  const d = new Date()
-  d.setHours(hours, minutes, 0, 0)
+  const d = new Date(Date.UTC(2000, 0, 1, hours, minutes))
   return new Intl.DateTimeFormat(locale === 'ar' ? 'ar-SA' : 'en-US', {
     hour: '2-digit',
     minute: '2-digit',
     hour12: true,
-    timeZone: 'Asia/Riyadh',
+    timeZone: 'UTC',
   }).format(d)
 }
 

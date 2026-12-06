@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { NotificationBell } from './NotificationBell'
 import { CalendarDays, Menu, ShoppingCart } from 'lucide-react'
 import { usePathname } from 'next/navigation'
 import styles from './dashboard.module.css'
@@ -29,6 +30,7 @@ export function DashboardHeader({ userProfile, menuOpen, onMenuClick }: Props) {
         <strong>{PAGE_NAMES[section] || 'نظرة عامة'}</strong>
       </div>
       <div className={styles.shortcuts}>
+        <NotificationBell />
         {section !== 'appointments' && <Link href="/dashboard/appointments?view=calendar" title="التقويم" aria-label="التقويم"><CalendarDays size={17} /><span>التقويم</span></Link>}
         {section !== 'cashier' && <Link href="/dashboard/cashier" title="نقطة البيع" aria-label="نقطة البيع"><ShoppingCart size={17} /><span>نقطة البيع</span></Link>}
         {name && <span className={styles.avatar} title={name} aria-label={name}>{Array.from(name)[0]}</span>}

@@ -1,6 +1,6 @@
 import { createClient as createAdminClient } from '@supabase/supabase-js'
-import { getDayOfWeek } from '@/lib/utils'
 import { BOOKABLE_STAFF_FILTER } from '@/lib/staff-jobs'
+import { getDayOfWeek } from '@/lib/utils'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Employee, EmployeeSchedule, TimeSlot, Service } from '@/types'
 
@@ -37,13 +37,14 @@ async function getEmployeeBookedSlots(
   date: string,
   travelBuffer: number
 ): Promise<Array<{ start: string; end: string }>> {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('appointments')
     .select('scheduled_start, scheduled_end')
     .eq('employee_id', employeeId)
     .eq('scheduled_date', date)
     .not('status', 'in', '("cancelled","rejected","no_show")')
 
+  if (error) throw error
   if (!data) return []
   return data.map(a => ({
     start: subtractMinutes(a.scheduled_start, travelBuffer),
@@ -105,7 +106,8 @@ export async function getAvailableSlots(query: AvailabilityQuery): Promise<Avail
     employeesQuery = employeesQuery.eq('id', query.employeeId)
   }
 
-  const { data: employees } = await employeesQuery
+  const { data: employees, error: employeeError } = await employeesQuery
+  if (employeeError) throw employeeError
 
   if (!employees?.length) return { slots: [], employees: [] }
 
@@ -117,13 +119,14 @@ export async function getAvailableSlots(query: AvailabilityQuery): Promise<Avail
   })
 
   // Check time off
-  const { data: timeOff } = await supabase
+  const { data: timeOff, error: timeOffError } = await supabase
     .from('employee_time_off')
     .select('employee_id')
     .eq('tenant_id', query.tenantId)
     .lte('start_date', query.date)
     .gte('end_date', query.date)
 
+  if (timeOffError) throw timeOffError
   const offEmployeeIds = new Set((timeOff || []).map((t: { employee_id: string }) => t.employee_id))
   const workingEmployees = qualifiedEmployees.filter(emp => !offEmployeeIds.has(emp.id))
 
@@ -132,6 +135,7 @@ export async function getAvailableSlots(query: AvailabilityQuery): Promise<Avail
   // Build slot map across all working employees
   const allSlotMap = new Map<string, { available: boolean; employeeId: string }>()
 
+  const now = Date.now()
   for (const emp of workingEmployees) {
     const schedule = (emp.schedules || []).find(
       (s: EmployeeSchedule) => s.day_of_week === dayOfWeek && s.is_working
@@ -142,7 +146,7 @@ export async function getAvailableSlots(query: AvailabilityQuery): Promise<Avail
       supabase,
       emp.id,
       query.date,
-      emp.travel_buffer_minutes || 30
+      emp.travel_buffer_minutes ?? 30
     )
 
     // Generate 30-min interval slots within working hours
@@ -151,7 +155,7 @@ export async function getAvailableSlots(query: AvailabilityQuery): Promise<Avail
 
     while (timeToMinutes(slotTime) + duration <= timeToMinutes(endTime)) {
       const slotEnd = addMinutesToTime(slotTime, duration)
-      if (!slotConflicts(slotTime, slotEnd, bookedSlots)) {
+      if (Date.parse(`${query.date}T${slotTime}:00+03:00`) > now && !slotConflicts(slotTime, slotEnd, bookedSlots)) {
         if (!allSlotMap.has(slotTime)) {
           allSlotMap.set(slotTime, { available: true, employeeId: emp.id })
         }
@@ -175,29 +179,4 @@ export async function getAvailableSlots(query: AvailabilityQuery): Promise<Avail
       schedules: e.schedules,
     })),
   }
-}
-
-export async function checkSlotAvailability(
-  tenantId: string,
-  employeeId: string,
-  date: string,
-  startTime: string,
-  durationMinutes: number
-): Promise<boolean> {
-  const supabase = getAdminClient()
-  const endTime = addMinutesToTime(startTime, durationMinutes)
-
-  const { data: emp } = await supabase
-    .from('employees')
-    .select('travel_buffer_minutes')
-    .eq('id', employeeId)
-    .eq('tenant_id', tenantId)
-    .eq('is_active', true)
-    .or(BOOKABLE_STAFF_FILTER)
-    .maybeSingle()
-
-  if (!emp) return false
-  const buffer = emp.travel_buffer_minutes || 30
-  const bookedSlots = await getEmployeeBookedSlots(supabase, employeeId, date, buffer)
-  return !slotConflicts(startTime, endTime, bookedSlots)
 }

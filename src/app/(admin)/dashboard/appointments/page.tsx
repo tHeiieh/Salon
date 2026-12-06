@@ -65,7 +65,7 @@ export default async function AppointmentsPage({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       {/* Page header */}
-      <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between' }}>
+      <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', flexWrap: 'wrap', rowGap: 8 }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
             <div style={{ width: 20, height: 1, background: p }} />
@@ -74,6 +74,7 @@ export default async function AppointmentsPage({
           <h1 style={{ fontSize: 28, fontWeight: 900, color: '#1a0f0a', margin: 0, letterSpacing: '-0.02em' }}>المواعيد</h1>
         </div>
 
+        <Link href="/dashboard/appointments/new" style={{ marginInlineStart: 'auto', marginInlineEnd: 10, borderRadius: 999, background: '#985f56', color: 'white', padding: '8px 14px', fontWeight: 700 }}>حجز جديد</Link>
         {/* View toggle */}
         <div style={{ display: 'flex', gap: 2, padding: 3, backgroundColor: 'rgba(26,15,10,0.05)', borderRadius: 999 }}>
           <Link

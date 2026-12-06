@@ -11,6 +11,7 @@ interface Props {
   state: BookingState
   updateState: (u: Partial<BookingState>) => void
   onNext: (bookingId: string) => void
+  manual?: boolean
   primaryColor: string
 }
 
@@ -29,11 +30,11 @@ const BASE_PAYMENT_METHODS = [
   },
 ]
 
-export function Step4Payment({ tenant, state, updateState, onNext, primaryColor }: Props) {
+export function Step4Payment({ tenant, state, updateState, onNext, primaryColor, manual = false }: Props) {
   const p = primaryColor
   const PAYMENT_METHODS = [
-    ...BASE_PAYMENT_METHODS,
-    ...(tenant.deposit_percentage > 0 ? [{
+    ...BASE_PAYMENT_METHODS.filter(method => !manual || method.id === 'cash'),
+    ...(!manual && tenant.deposit_percentage > 0 ? [{
       id: 'deposit' as PaymentMethod,
       label: 'عربون مسبق',
       icon: <Wallet size={18} />,
@@ -41,7 +42,7 @@ export function Step4Payment({ tenant, state, updateState, onNext, primaryColor 
     }] : []),
   ]
 
-  const [selectedMethod, setSelectedMethod] = useState<PaymentMethod>('online')
+  const [selectedMethod, setSelectedMethod] = useState<PaymentMethod>(manual ? 'cash' : 'online')
   const [couponCode, setCouponCode] = useState('')
   const [couponError, setCouponError] = useState<string | null>(null)
   const [couponApplied, setCouponApplied] = useState(false)
@@ -154,14 +155,14 @@ export function Step4Payment({ tenant, state, updateState, onNext, primaryColor 
 
       {/* Customer Info */}
       <div style={sectionStyle}>
-        <p style={{ fontSize: 11, fontWeight: 800, color: '#a89080', margin: '0 0 12px', letterSpacing: '0.03em' }}>بياناتك</p>
+        <p style={{ fontSize: 11, fontWeight: 800, color: '#a89080', margin: '0 0 12px', letterSpacing: '0.03em' }}>{manual ? 'بيانات العميل' : 'بياناتك'}</p>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div>
             <label>الاسم الكامل</label>
             <input
               value={customerName}
               onChange={e => setCustomerName(e.target.value)}
-              placeholder="اسمك الكريم"
+              placeholder={manual ? 'اسم العميل' : 'اسمك الكريم'}
               style={{ width: '100%', boxSizing: 'border-box' as const, marginTop: 4 }}
             />
           </div>

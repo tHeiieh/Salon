@@ -18,12 +18,13 @@ interface Props {
   initialServices: BookingState['selectedServices']
   allCategories: ServiceCategory[]
   employees: Employee[]
+  onBooked?: (id: string) => void
   onClose: () => void
 }
 
 const STEPS = ['الخدمات', 'العنوان', 'الموعد', 'الدفع', 'التأكيد']
 
-export function BookingFlow({ tenant, displayWord, initialServices, allCategories, employees, onClose }: Props) {
+export function BookingFlow({ tenant, displayWord, initialServices, allCategories, employees, onClose, onBooked }: Props) {
   const [step, setStep] = useState(1)
   const [bookingState, setBookingState] = useState<BookingState>({
     tenantId: tenant.tenant_id,
@@ -68,7 +69,7 @@ export function BookingFlow({ tenant, displayWord, initialServices, allCategorie
       <header className={styles.header}>
         <button type="button" className={styles.control} onClick={goBack}>
           <ArrowRight size={16} aria-hidden="true" />
-          {step === 1 || step === STEPS.length ? 'الصالون' : 'رجوع'}
+          {step === 1 || step === STEPS.length ? (onBooked ? 'الحجوزات' : 'الصالون') : 'رجوع'}
         </button>
         <strong>{tenant.name_ar || tenant.name_en}</strong>
         <button type="button" className={styles.close} onClick={onClose} aria-label="إغلاق الحجز">
@@ -92,7 +93,8 @@ export function BookingFlow({ tenant, displayWord, initialServices, allCategorie
             {step === 2 && <Step2Address {...stepProps} tenant={tenant} onNext={goNext} />}
             {step === 3 && <Step3DateTime {...stepProps} tenant={tenant} employees={employees} onNext={goNext} />}
             {step === 4 && (
-              <Step4Payment {...stepProps} tenant={tenant} onNext={id => {
+              <Step4Payment {...stepProps} tenant={tenant} manual={!!onBooked} onNext={id => {
+                if (onBooked) return onBooked(id)
                 setBookingId(id)
                 goNext()
               }} />

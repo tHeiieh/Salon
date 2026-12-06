@@ -5,6 +5,7 @@ import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { Modal, FormActions } from '@/components/dashboard/Modal'
 import { STAFF_JOBS, STAFF_JOB_KEYS, type StaffJob } from '@/lib/staff-jobs'
 import { saveEmployee, deleteEmployee } from './actions'
+import { ShiftEditor } from './ShiftEditor'
 import styles from '../operations.module.css'
 
 const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت']
@@ -14,12 +15,12 @@ export type TeamEmployee = {
   id: string
   name_en: string | null
   phone: string | null
-  schedules: { day_of_week: number; is_working: boolean }[] | null
+  schedules: { day_of_week: number; is_working: boolean; start_time: string; end_time: string }[] | null
 }
 
 type Member = { id: string; name: string; job: StaffJob; active: boolean; employee: TeamEmployee | null }
 
-export function EmployeesClient({ members, loadFailed = false }: { members: Member[]; loadFailed?: boolean }) {
+export function EmployeesClient({ members, canEditShifts, loadFailed = false }: { members: Member[]; canEditShifts: boolean; loadFailed?: boolean }) {
   const [jobFilter, setJobFilter] = useState<StaffJob | ''>('')
   const [search, setSearch] = useState('')
   const [modal, setModal] = useState<{ id: string; creating: boolean } | null>(null)
@@ -123,7 +124,10 @@ export function EmployeesClient({ members, loadFailed = false }: { members: Memb
                         <td><strong>{member.name}</strong>{member.employee?.phone && <small><bdi>{member.employee.phone}</bdi></small>}</td>
                         <td>{STAFF_JOBS[member.job]}</td>
                         <td><span className={styles.paymentBadge} data-status={member.active ? 'paid' : 'unpaid'}>{member.active ? 'نشط' : 'غير نشط'}</span></td>
-                        <td>{member.job === 'specialist' && workingDays?.length ? workingDays.join('، ') : '—'}</td>
+                        <td>
+                          {workingDays?.length ? workingDays.join('، ') : '—'}
+                          {canEditShifts && member.employee && <ShiftEditor employeeId={member.employee.id} schedules={member.employee.schedules ?? []} days={DAYS} />}
+                        </td>
                         <td>
                           {member.employee ? <div className={styles.controls}>
                             <button type="button" className={styles.secondary} onClick={() => openEdit(member)} aria-label={`تعديل ${member.name}`}><Pencil size={14} aria-hidden="true" />تعديل</button>
