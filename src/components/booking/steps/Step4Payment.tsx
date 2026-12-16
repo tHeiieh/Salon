@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { CreditCard, Banknote, Wallet, AlertCircle, Check } from 'lucide-react'
+import { CreditCard, Smartphone, Wallet, AlertCircle, Check } from 'lucide-react'
 import { formatCurrency, calculateVAT } from '@/lib/utils'
 import type { TenantProfile, BookingState, PaymentMethod } from '@/types'
 import { DemoCheckout } from '../DemoCheckout'
@@ -11,38 +11,49 @@ interface Props {
   state: BookingState
   updateState: (u: Partial<BookingState>) => void
   onNext: (bookingId: string) => void
-  manual?: boolean
   primaryColor: string
 }
 
-const BASE_PAYMENT_METHODS = [
+type PaymentOptionId = 'apple_pay' | 'mada' | 'deposit'
+
+const BASE_PAYMENT_METHODS: Array<{
+  id: PaymentOptionId
+  method: PaymentMethod
+  label: string
+  icon: React.ReactNode
+  description: string
+}> = [
   {
-    id: 'online' as PaymentMethod,
-    label: 'بطاقة بنكية / مدى',
-    icon: <CreditCard size={18} />,
-    description: 'ماستركارد، فيزا، مدى، آبل باي',
+    id: 'apple_pay',
+    method: 'online',
+    label: 'Apple Pay',
+    icon: <Smartphone size={18} />,
+    description: 'الدفع السريع عبر آبل باي',
   },
   {
-    id: 'cash' as PaymentMethod,
-    label: 'نقداً عند الاستلام',
-    icon: <Banknote size={18} />,
-    description: 'ادفعي عند وصول المتخصصة',
+    id: 'mada',
+    method: 'online',
+    label: 'بطاقة مدى',
+    icon: <CreditCard size={18} />,
+    description: 'مدى، فيزا، ماستركارد',
   },
 ]
 
-export function Step4Payment({ tenant, state, updateState, onNext, primaryColor, manual = false }: Props) {
+export function Step4Payment({ tenant, state, updateState, onNext, primaryColor }: Props) {
   const p = primaryColor
   const PAYMENT_METHODS = [
-    ...BASE_PAYMENT_METHODS.filter(method => !manual || method.id === 'cash'),
-    ...(!manual && tenant.deposit_percentage > 0 ? [{
-      id: 'deposit' as PaymentMethod,
+    ...BASE_PAYMENT_METHODS,
+    ...(tenant.deposit_percentage > 0 ? [{
+      id: 'deposit' as PaymentOptionId,
+      method: 'deposit' as PaymentMethod,
       label: 'عربون مسبق',
       icon: <Wallet size={18} />,
       description: `ادفعي ${tenant.deposit_percentage}% الآن والباقي عند الخدمة`,
     }] : []),
   ]
 
-  const [selectedMethod, setSelectedMethod] = useState<PaymentMethod>(manual ? 'cash' : 'online')
+  const [selectedOption, setSelectedOption] = useState<PaymentOptionId>('apple_pay')
+  const selectedMethod: PaymentMethod = PAYMENT_METHODS.find(m => m.id === selectedOption)?.method ?? 'online'
   const [couponCode, setCouponCode] = useState('')
   const [couponError, setCouponError] = useState<string | null>(null)
   const [couponApplied, setCouponApplied] = useState(false)
@@ -155,14 +166,14 @@ export function Step4Payment({ tenant, state, updateState, onNext, primaryColor,
 
       {/* Customer Info */}
       <div style={sectionStyle}>
-        <p style={{ fontSize: 11, fontWeight: 800, color: '#a89080', margin: '0 0 12px', letterSpacing: '0.03em' }}>{manual ? 'بيانات العميل' : 'بياناتك'}</p>
+        <p style={{ fontSize: 11, fontWeight: 800, color: '#a89080', margin: '0 0 12px', letterSpacing: '0.03em' }}>بياناتك</p>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div>
             <label>الاسم الكامل</label>
             <input
               value={customerName}
               onChange={e => setCustomerName(e.target.value)}
-              placeholder={manual ? 'اسم العميل' : 'اسمك الكريم'}
+              placeholder="اسمك الكريم"
               style={{ width: '100%', boxSizing: 'border-box' as const, marginTop: 4 }}
             />
           </div>
@@ -252,11 +263,11 @@ export function Step4Payment({ tenant, state, updateState, onNext, primaryColor,
         <p style={{ fontSize: 11, fontWeight: 800, color: '#a89080', margin: '0 0 10px', letterSpacing: '0.03em' }}>طريقة الدفع</p>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {PAYMENT_METHODS.map(method => {
-            const isActive = selectedMethod === method.id
+            const isActive = selectedOption === method.id
             return (
               <button
                 key={method.id}
-                onClick={() => setSelectedMethod(method.id)}
+                onClick={() => setSelectedOption(method.id)}
                 style={{
                   width: '100%', display: 'flex', alignItems: 'center', gap: 14,
                   padding: '14px 16px', borderRadius: 4, border: 'none', cursor: 'pointer',

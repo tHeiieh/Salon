@@ -83,3 +83,61 @@ export async function saveStockCount(input: unknown): Promise<{ item: StockItem 
   if (current.quantity !== null && Number(current.quantity) === counted) return { item: current as StockItem }
   return { error: 'تغيّرت الكمية المسجّلة. راجعها ثم أعد الحفظ.', current: current as StockItem }
 }
+
+const billItemSchema = z.object({
+  id: z.uuid(),
+  quantity: z.number().positive().max(1_000_000),
+})
+const paymentBillSchema = z.object({
+  items: z.array(billItemSchema).min(1),
+})
+
+export async function processStockPaymentBill(
+  input: unknown
+): Promise<{ updatedItems: StockItem[] } | { error: string }> {
+  const { tenantId, admin } = await getSalonDashboardContext()
+  const parsed = paymentBillSchema.safeParse(input)
+  if (!parsed.success) return { error: 'أضف منتجاً واحداً على الأقل بكمية صحيحة.' }
+
+  const requestedIds = parsed.data.items.map(i => i.id)
+  const { data: currentRows, error: readErr } = await admin
+    .from('stock_items')
+    .select('*')
+    .eq('tenant_id', tenantId)
+    .in('id', requestedIds)
+
+  if (readErr || !currentRows) {
+    return { error: 'تعذّر قراءة المخزون الحالي. حاول مرة أخرى.' }
+  }
+
+  const rowMap = new Map(currentRows.map(r => [r.id, r as StockItem]))
+  for (const reqItem of parsed.data.items) {
+    const row = rowMap.get(reqItem.id)
+    if (!row) return { error: 'أحد المنتجات غير موجود في المخزون.' }
+    const available = Number(row.quantity ?? 0)
+    if (available < reqItem.quantity) {
+      return { error: `الكمية المتوفرة من "${row.name}" (${available}) أقل من المطلوب (${reqItem.quantity}).` }
+    }
+  }
+
+  const updatedItems: StockItem[] = []
+  for (const reqItem of parsed.data.items) {
+    const row = rowMap.get(reqItem.id)!
+    const nextQty = Number(row.quantity ?? 0) - reqItem.quantity
+    const { data: updated, error: updateErr } = await admin
+      .from('stock_items')
+      .update({ quantity: nextQty })
+      .eq('tenant_id', tenantId)
+      .eq('id', reqItem.id)
+      .select('*')
+      .single()
+
+    if (updateErr || !updated) {
+      return { error: `تعذّر تحديث كمية "${row.name}".` }
+    }
+    updatedItems.push(updated as StockItem)
+  }
+
+  revalidatePath('/dashboard/stock')
+  return { updatedItems }
+}

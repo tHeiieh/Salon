@@ -31,7 +31,7 @@ export default async function BookPage({ params }: Props) {
   // Fetch active employees
   const { data: employees } = await admin
     .from('employees')
-    .select(`id, name_ar, name_en, photo_url, bio_ar, bio_en, specializations, employee_services (service_id)`)
+    .select(`id, name_ar, name_en, photo_url, bio_ar, bio_en, specializations, employee_services (service_id), schedules:employee_schedules (*)`)
     .eq('tenant_id', tenant.tenant_id)
     .eq('is_active', true)
     .or(BOOKABLE_STAFF_FILTER)

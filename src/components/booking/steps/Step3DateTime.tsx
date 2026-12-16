@@ -29,11 +29,55 @@ export function Step3DateTime({ tenant, state, updateState, onNext, employees, p
   const [slots, setSlots] = useState<TimeSlot[]>([])
   const [selectedSlot, setSelectedSlot] = useState<TimeSlot | null>(null)
   const [selectedEmployee, setSelectedEmployee] = useState<Employee | 'any'>('any')
+  const [availableEmployees, setAvailableEmployees] = useState<Employee[] | null>(null)
   const [loading, setLoading] = useState(false)
 
+  const selectedServiceIds = state.selectedServices.map(s => s.id)
+  const selectedDayOfWeek = selectedDate ? selectedDate.getDay() : null
+
+  const filteredEmployees = (availableEmployees ?? employees).filter(emp => {
+    const schedules = emp.schedules || []
+    const hasPeriodicSchedule = schedules.some(s => s.is_working)
+    if (schedules.length > 0 && !hasPeriodicSchedule) return false
+    if (selectedDayOfWeek !== null && schedules.length > 0) {
+      if (!schedules.some(s => s.day_of_week === selectedDayOfWeek && s.is_working)) {
+        return false
+      }
+    }
+
+    const empServiceIds = (
+      (emp as Employee & { employee_services?: Array<{ service_id: string }> }).employee_services || []
+    ).map(es => es.service_id)
+
+    if (empServiceIds.length > 0) {
+      return selectedServiceIds.every(sid => empServiceIds.includes(sid))
+    }
+
+    if (emp.specializations && emp.specializations.length > 0) {
+      const specs = emp.specializations.map(sp => sp.toLowerCase().trim())
+      return state.selectedServices.every(svc => {
+        const catAr = svc.category?.name_ar?.toLowerCase() || ''
+        const catEn = svc.category?.name_en?.toLowerCase() || ''
+        const nameAr = svc.name_ar?.toLowerCase() || ''
+        const nameEn = svc.name_en?.toLowerCase() || ''
+        return specs.some(
+          sp =>
+            (catAr && (catAr.includes(sp) || sp.includes(catAr))) ||
+            (catEn && (catEn.includes(sp) || sp.includes(catEn))) ||
+            nameAr.includes(sp) ||
+            nameEn.includes(sp)
+        )
+      })
+    }
+
+    return true
+  })
+
   useEffect(() => {
-    if (!selectedDate) return
-    const controller = new AbortController()
+    if (!selectedDate) {
+      setAvailableEmployees(null)
+      return
+    }
     setLoading(true)
     setSlots([])
     setSelectedSlot(null)
@@ -48,12 +92,16 @@ export function Step3DateTime({ tenant, state, updateState, onNext, employees, p
       params.set('employeeId', selectedEmployee.id)
     }
 
-    fetch(`/api/appointments/availability?${params}`, { signal: controller.signal })
+    fetch(`/api/appointments/availability?${params}`)
       .then(r => r.json())
-      .then(d => setSlots(d.slots || []))
-      .catch(() => { if (!controller.signal.aborted) setSlots([]) })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false) })
-    return () => controller.abort()
+      .then(d => {
+        setSlots(d.slots || [])
+        if (selectedEmployee === 'any' && Array.isArray(d.employees)) {
+          setAvailableEmployees(d.employees)
+        }
+      })
+      .catch(() => setSlots([]))
+      .finally(() => setLoading(false))
   }, [selectedDate, selectedEmployee, state.tenantId, state.selectedServices])
 
   function handleNext() {
@@ -83,7 +131,7 @@ export function Step3DateTime({ tenant, state, updateState, onNext, employees, p
       </div>
 
       {/* Employee Selection */}
-      {employees.length > 0 && (
+      {filteredEmployees.length > 0 && (
         <div>
           <p style={{ fontSize: 11, fontWeight: 800, color: '#a89080', margin: '0 0 10px', letterSpacing: '0.03em' }}>المتخصصة</p>
           <div className="custom-scrollbar" style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 4 }}>
@@ -110,7 +158,7 @@ export function Step3DateTime({ tenant, state, updateState, onNext, employees, p
               </span>
             </button>
 
-            {employees.map(emp => {
+            {filteredEmployees.map(emp => {
               const isActive = selectedEmployee !== 'any' && (selectedEmployee as Employee).id === emp.id
               return (
                 <button
