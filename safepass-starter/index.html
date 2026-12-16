@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>SafePass | Animal encounters</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <main class="layout">
+      <header class="intro">
+        <p class="brand">SafePass</p>
+        <h1>What to do near unfamiliar animals</h1>
+        <p class="lede">Quick guidance for encounters with dogs, cats, rats, and mice.</p>
+      </header>
+
+      <section aria-labelledby="encounter-title">
+        <h2 id="encounter-title">Encounter guide</h2>
+        <div class="guide">
+          <article>
+            <h3>Dogs</h3>
+            <p>If a dog approaches, stay still, turn slightly sideways, and avoid direct eye contact. Let it pass or slowly back away. Avoid running or making loud sounds.</p>
+            <a href="https://www.cdc.gov/healthy-pets/about/dogs.html">CDC dog guidance</a>
+          </article>
+          <article>
+            <h3>Cats</h3>
+            <p>Give an unfamiliar cat space. Keep your hands away and allow it to move off on its own.</p>
+            <a href="https://www.cdc.gov/healthy-pets/about/cats.html">CDC cat guidance</a>
+          </article>
+          <article>
+            <h3>Rats and mice</h3>
+            <p>Leave space between you and the animal. Avoid handling wild rodents or touching their droppings, urine, or nesting material.</p>
+            <a href="https://www.cdc.gov/healthy-pets/rodent-control/">CDC rodent guidance</a>
+          </article>
+        </div>
+      </section>
+
+      <section class="demo" aria-labelledby="demo-title" aria-describedby="demo-description">
+        <div class="demo-copy">
+          <h2 id="demo-title">High-frequency tone demo</h2>
+          <p id="demo-description">Use the speaker at low volume, away from people and animals. The tone stops after 20 seconds. Keep your distance from animals and use the encounter guide for safety.</p>
+        </div>
+
+        <div class="controls">
+          <div class="slider">
+            <label for="frequency">Frequency</label>
+            <output id="frequency-value" for="frequency">16.0 kHz</output>
+            <input id="frequency" type="range" min="12000" max="20000" step="100" value="16000">
+          </div>
+          <div class="slider">
+            <label for="level">Demo level</label>
+            <output id="level-value" for="level">10%</output>
+            <input id="level" type="range" min="1" max="100" step="1" value="10">
+          </div>
+          <div class="actions">
+            <button id="play" type="button">Play 20-second tone</button>
+            <button id="stop" type="button" disabled>Stop</button>
+          </div>
+          <p id="status" class="status" role="status"></p>
+        </div>
+      </section>
+
+      <details>
+        <summary>What the research found</summary>
+        <ul>
+          <li><strong>Dogs:</strong> In a controlled study, responses to ultrasonic devices varied between dogs. <a href="https://doi.org/10.1016/0168-1591(90)90064-K">Read the dog study</a></li>
+          <li><strong>Cats:</strong> One garden trial found fewer visits in one experiment, with no reduction in visit probability in the other. <a href="https://doi.org/10.1016/j.applanim.2005.05.005">Read the cat study</a></li>
+          <li><strong>Rats and mice:</strong> Rodents can become accustomed to ultrasound. <a href="https://www.ftc.gov/news-events/news/press-releases/2001/05/ftc-warns-manufacturers-retailers-ultrasonic-pest-control-devices">Read the FTC notice</a></li>
+          <li><strong>Playback:</strong> The audio sample rate limits the digital frequency. The speaker determines how much sound actually comes out. <a href="https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API/Basic_concepts_behind_Web_Audio_API">Read about digital audio</a></li>
+        </ul>
+      </details>
+    </main>
+  </body>
+</html>
