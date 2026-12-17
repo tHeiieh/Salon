@@ -114,8 +114,24 @@ export default function SalovixPage() {
           : getSignupErrorMessage(result.error.code, result.error.message))
         return
       }
-      if (!result.data.session) {
-        setAuthError('تحقق من بريدك الإلكتروني لتفعيل الحساب قبل تسجيل الدخول.')
+
+      let session = result.data.session
+      if (authModal === 'signup' && !session) {
+        const signInResult = await supabase.auth.signInWithPassword({
+          email: authEmail,
+          password: authPassword,
+        })
+        if (signInResult.error) {
+          setAuthError(signInResult.error.code === 'email_not_confirmed'
+            ? 'تم إنشاء الحساب. عطّلي تأكيد البريد في إعدادات Supabase لتسجيل الدخول مباشرة، أو أكّدي البريد أولًا.'
+            : 'تم إنشاء الحساب، لكن تعذّر تسجيل الدخول مباشرة. حاولي تسجيل الدخول بالحساب الآن.')
+          return
+        }
+        session = signInResult.data.session
+      }
+
+      if (!session) {
+        setAuthError('تم إنشاء الحساب. سجّلي الدخول مرة أخرى للمتابعة.')
         return
       }
       const roleResponse = await fetch('/api/auth/role', { cache: 'no-store' })
