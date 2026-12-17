@@ -2,7 +2,9 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
-import { ArrowRight, User, LogIn, UserPlus, LayoutDashboard, LogOut } from 'lucide-react'
+import { ArrowRight, User, LogIn, UserPlus, LogOut } from 'lucide-react'
+import { createClient } from '@/lib/supabase/client'
+import type { User as AuthUser } from '@supabase/supabase-js'
 
 interface SalovixUser {
   id: string
@@ -10,6 +12,16 @@ interface SalovixUser {
   phone: string
   email: string
   createdAt: string
+}
+
+function toSalovixUser(user: AuthUser): SalovixUser {
+  return {
+    id: user.id,
+    name: user.user_metadata.name || user.user_metadata.name_ar || user.email || '',
+    phone: user.user_metadata.phone || '',
+    email: user.email || '',
+    createdAt: user.created_at,
+  }
 }
 
 const COLLECTIONS = [
@@ -31,10 +43,12 @@ export default function SalovixPage() {
   const [authLoading, setAuthLoading] = useState(false)
 
   useEffect(() => {
-    const saved = localStorage.getItem('salovix_user')
-    if (saved) {
-      try { setCurrentUser(JSON.parse(saved)) } catch { /* ignore */ }
-    }
+    const supabase = createClient()
+    supabase.auth.getUser().then(({ data }) => setCurrentUser(data.user ? toSalovixUser(data.user) : null))
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setCurrentUser(session?.user ? toSalovixUser(session.user) : null)
+    })
+    return () => subscription.unsubscribe()
   }, [])
 
   async function handleAuthSubmit(e: React.FormEvent) {
@@ -42,24 +56,23 @@ export default function SalovixPage() {
     setAuthError(null)
     setAuthLoading(true)
     try {
-      const res = await fetch('/api/salovix/users', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: authModal,
-          name: authName,
-          phone: authPhone,
-          email: authEmail,
-          password: authPassword,
-        }),
-      })
-      const data = await res.json()
-      if (!res.ok) {
-        setAuthError(data.error || 'حدث خطأ')
+      const supabase = createClient()
+      const result = authModal === 'signin'
+        ? await supabase.auth.signInWithPassword({ email: authEmail, password: authPassword })
+        : await supabase.auth.signUp({
+            email: authEmail,
+            password: authPassword,
+            options: { data: { name: authName.trim(), phone: authPhone.trim() } },
+          })
+      if (result.error) {
+        setAuthError(authModal === 'signin' ? 'بيانات الدخول غير صحيحة' : 'تعذّر إنشاء الحساب. تحقق من البيانات وحاول مرة أخرى.')
         return
       }
-      setCurrentUser(data.user)
-      localStorage.setItem('salovix_user', JSON.stringify(data.user))
+      if (!result.data.session) {
+        setAuthError('تحقق من بريدك الإلكتروني لتفعيل الحساب قبل تسجيل الدخول.')
+        return
+      }
+      if (result.data.user) setCurrentUser(toSalovixUser(result.data.user))
       setAuthModal(null)
       setAuthName('')
       setAuthPhone('')
@@ -72,9 +85,9 @@ export default function SalovixPage() {
     }
   }
 
-  function handleLogout() {
+  async function handleLogout() {
+    await createClient().auth.signOut()
     setCurrentUser(null)
-    localStorage.removeItem('salovix_user')
   }
 
   return (
@@ -97,9 +110,6 @@ export default function SalovixPage() {
               <Link href="/salovix" style={{ color: '#fff', textDecoration: 'none' }}>HOME</Link>
               <a href="#collections" style={{ color: '#fff', textDecoration: 'none' }}>2025 COLLECTION</a>
               <Link href="/salovix/book" style={{ color: '#fff', textDecoration: 'none' }}>BOOK NOW</Link>
-              <Link href="/salovix/dashboard" style={{ color: '#fff', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                <LayoutDashboard size={12} /> DASHBOARD
-              </Link>
             </nav>
           </div>
 
@@ -110,6 +120,7 @@ export default function SalovixPage() {
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, backgroundColor: 'rgba(255,255,255,0.2)', padding: '6px 12px', borderRadius: 20 }}>
                     <User size={13} /> {currentUser.name}
                   </span>
+                  <Link href="/account" style={{ color: '#fff', textDecoration: 'none' }}>حجوزاتي</Link>
                   <button onClick={handleLogout} style={{ background: 'transparent', border: '1px solid rgba(255,255,255,0.6)', color: '#fff', borderRadius: 20, padding: '5px 12px', cursor: 'pointer', fontSize: 11, fontWeight: 700 }}>
                     <LogOut size={12} />
                   </button>

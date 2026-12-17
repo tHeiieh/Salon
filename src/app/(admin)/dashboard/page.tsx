@@ -7,11 +7,13 @@ import Link from 'next/link'
 import { RevenueChart } from '@/components/dashboard/RevenueChart'
 import { GoalGauge } from '@/components/dashboard/GoalGauge'
 
-export default async function DashboardPage() {
+export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ period?: string }> }) {
   const { tenantId, admin } = await getAuthContext()
+  const requestedPeriod = (await searchParams).period
+  const chartDays = requestedPeriod === '7d' ? 7 : requestedPeriod === '90d' ? 90 : 30
   const today = format(new Date(), 'yyyy-MM-dd')
   const monthStart = format(startOfMonth(new Date()), 'yyyy-MM-dd')
-  const thirtyDaysAgo = format(subDays(new Date(), 29), 'yyyy-MM-dd')
+  const chartStart = format(subDays(new Date(), chartDays - 1), 'yyyy-MM-dd')
 
   const [
     { data: todayAppts },
@@ -19,9 +21,15 @@ export default async function DashboardPage() {
     { data: completedAppts },
     { data: employees },
     { data: monthAppts },
-    { data: last30Appts },
+    { data: periodAppts },
     { data: topServices },
     { data: topEmployees },
+    { count: totalBookings },
+    { count: upcomingBookings },
+    { count: cancelledBookings },
+    { count: totalCustomers },
+    { count: activeServices },
+    { data: stockItems },
   ] = await Promise.all([
     admin.from('appointments')
       .select('id, status, final_price, booking_number, scheduled_start, customer:customers(name), services:appointment_services(service_name_ar)')
@@ -36,7 +44,7 @@ export default async function DashboardPage() {
       .gte('scheduled_date', monthStart),
     admin.from('appointments').select('scheduled_date, final_price')
       .eq('tenant_id', tenantId).eq('status', 'completed')
-      .gte('scheduled_date', thirtyDaysAgo)
+      .gte('scheduled_date', chartStart)
       .order('scheduled_date'),
     admin.from('appointment_services')
       .select('service_name_ar, appointment:appointments!inner(tenant_id, status)')
@@ -49,20 +57,32 @@ export default async function DashboardPage() {
       .gte('scheduled_date', monthStart)
       .not('employee_id', 'is', null)
       .limit(500),
+    admin.from('appointments').select('id', { count: 'exact', head: true }).eq('tenant_id', tenantId),
+    admin.from('appointments').select('id', { count: 'exact', head: true })
+      .eq('tenant_id', tenantId).gte('scheduled_date', today)
+      .not('status', 'in', '("cancelled","rejected","completed","no_show")'),
+    admin.from('appointments').select('id', { count: 'exact', head: true })
+      .eq('tenant_id', tenantId).eq('status', 'cancelled'),
+    admin.from('customers').select('id', { count: 'exact', head: true }).eq('tenant_id', tenantId),
+    admin.from('services').select('id', { count: 'exact', head: true })
+      .eq('tenant_id', tenantId).eq('is_active', true),
+    admin.from('stock_items').select('quantity,alert_threshold')
+      .eq('tenant_id', tenantId).eq('is_active', true),
   ])
 
   const todayRevenue = (completedAppts || []).reduce((sum: number, a: { final_price: number }) => sum + Number(a.final_price), 0)
   const cashRevenue = (completedAppts || []).filter((a: { payment_method: string }) => a.payment_method === 'cash').reduce((sum: number, a: { final_price: number }) => sum + Number(a.final_price), 0)
   const monthRevenue = (monthAppts || []).reduce((sum: number, a: { final_price: number }) => sum + Number(a.final_price), 0)
+  const chartRevenue = (periodAppts || []).reduce((sum: number, a: { final_price: number }) => sum + Number(a.final_price), 0)
   const monthGoal = 50000
 
-  // Build chart data: last 30 days
+  // Build daily revenue data for the selected reporting period.
   const revenueByDay: Record<string, number> = {}
-  for (let i = 0; i < 30; i++) {
-    const d = format(subDays(new Date(), 29 - i), 'yyyy-MM-dd')
+  for (let i = 0; i < chartDays; i++) {
+    const d = format(subDays(new Date(), chartDays - 1 - i), 'yyyy-MM-dd')
     revenueByDay[d] = 0
   }
-  for (const a of (last30Appts || [])) {
+  for (const a of (periodAppts || [])) {
     const d = a.scheduled_date as string
     if (d in revenueByDay) revenueByDay[d] += Number(a.final_price)
   }
@@ -95,6 +115,9 @@ export default async function DashboardPage() {
   const topEmpList = Object.entries(empRevenue)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 5)
+  const lowStockCount = (stockItems ?? []).filter(item =>
+    item.alert_threshold !== null && Number(item.quantity ?? 0) <= Number(item.alert_threshold),
+  ).length
 
   const stats = [
     { label: 'مواعيد اليوم', value: todayAppts?.length || 0, icon: Calendar, color: '#2563eb', bg: '#eff6ff' },
@@ -103,6 +126,12 @@ export default async function DashboardPage() {
     { label: 'إيراد اليوم', value: formatCurrency(todayRevenue), icon: TrendingUp, color: '#C2847A', bg: '#fdf4f3' },
     { label: 'الموظفات النشطات', value: employees?.length || 0, icon: Users, color: '#7c3aed', bg: '#f5f3ff' },
     { label: 'نقداً', value: formatCurrency(cashRevenue), icon: CreditCard, color: '#059669', bg: '#ecfdf5' },
+    { label: 'إجمالي الحجوزات', value: totalBookings ?? 0, icon: Calendar, color: '#2563eb', bg: '#eff6ff' },
+    { label: 'الحجوزات القادمة', value: upcomingBookings ?? 0, icon: Calendar, color: '#7c3aed', bg: '#f5f3ff' },
+    { label: 'الحجوزات الملغاة', value: cancelledBookings ?? 0, icon: AlertCircle, color: '#dc2626', bg: '#fef2f2' },
+    { label: 'إجمالي العملاء', value: totalCustomers ?? 0, icon: Users, color: '#059669', bg: '#ecfdf5' },
+    { label: 'الخدمات النشطة', value: activeServices ?? 0, icon: Star, color: '#d97706', bg: '#fffbeb' },
+    { label: 'أصناف منخفضة المخزون', value: lowStockCount, icon: Star, color: '#dc2626', bg: '#fef2f2' },
   ]
 
   const p = '#C2847A'
@@ -123,15 +152,13 @@ export default async function DashboardPage() {
       </div>
 
       {/* Stats Grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1, border: '1px solid rgba(26,15,10,0.08)', borderRadius: 4, overflow: 'hidden' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 190px), 1fr))', gap: 10 }}>
         {stats.map((stat, i) => (
           <div
             key={i}
             style={{
-              backgroundColor: '#fff', padding: 20,
+              backgroundColor: '#fff', padding: 20, border: '1px solid rgba(26,15,10,0.08)', borderRadius: 4,
               display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-              borderLeft: i % 3 !== 2 ? '1px solid rgba(26,15,10,0.06)' : 'none',
-              borderBottom: i < 3 ? '1px solid rgba(26,15,10,0.06)' : 'none',
             }}
           >
             <div>
@@ -160,11 +187,21 @@ export default async function DashboardPage() {
                 <div style={{ width: 16, height: 1, background: p }} />
                 <span style={{ color: p, fontSize: 10, fontWeight: 800, letterSpacing: '0.12em' }}>REVENUE</span>
               </div>
-              <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color: '#1a0f0a' }}>الإيرادات — آخر 30 يوم</p>
+              <p style={{ margin: 0, fontSize: 13, fontWeight: 700, color: '#1a0f0a' }}>الإيرادات — آخر {chartDays} يوم</p>
             </div>
-            <span style={{ fontSize: 20, fontWeight: 900, color: '#1a0f0a', letterSpacing: '-0.02em' }}>
-              {formatCurrency(monthRevenue)}
-            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <nav aria-label="فترة تقرير الإيرادات" style={{ display: 'flex', gap: 4 }}>
+                {[['7d', '7 أيام'], ['30d', '30 يومًا'], ['90d', '90 يومًا']].map(([value, label]) => (
+                  <Link key={value} href={`/dashboard?period=${value}`} aria-current={requestedPeriod === value || (!requestedPeriod && value === '30d') ? 'page' : undefined}
+                    style={{ color: requestedPeriod === value || (!requestedPeriod && value === '30d') ? '#fff' : '#77453e', background: requestedPeriod === value || (!requestedPeriod && value === '30d') ? p : '#f7eae5', borderRadius: 999, padding: '5px 9px', fontSize: 10, textDecoration: 'none' }}>
+                    {label}
+                  </Link>
+                ))}
+              </nav>
+              <span style={{ fontSize: 20, fontWeight: 900, color: '#1a0f0a', letterSpacing: '-0.02em' }}>
+                {formatCurrency(chartRevenue)}
+              </span>
+            </div>
           </div>
           <RevenueChart data={chartData} />
         </div>

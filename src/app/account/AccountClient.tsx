@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { Mail, KeyRound, Calendar, MapPin, CheckCircle, Clock, XCircle, LogOut, Sparkles } from 'lucide-react'
 import { formatDate, formatCurrency } from '@/lib/utils'
@@ -37,19 +37,36 @@ export default function AccountClient() {
   const [focused, setFocused] = useState<string | null>(null)
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [loadingAppts, setLoadingAppts] = useState(false)
+  const [appointmentsError, setAppointmentsError] = useState<string | null>(null)
   const [cancellingId, setCancellingId] = useState<string | null>(null)
 
-  const supabase = createClient()
+  const [supabase] = useState(createClient)
+
+  const loadAppointments = useCallback(async () => {
+    setLoadingAppts(true)
+    setAppointmentsError(null)
+    try {
+      const response = await fetch('/api/account/appointments', { cache: 'no-store' })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || 'تعذّر تحميل حجوزاتك.')
+      setAppointments((data.appointments as Appointment[]) || [])
+    } catch (error) {
+      setAppointmentsError(error instanceof Error ? error.message : 'تعذّر تحميل حجوزاتك.')
+    } finally {
+      setLoadingAppts(false)
+    }
+  }, [])
 
   useEffect(() => {
     // Check if already signed in
     supabase.auth.getUser().then(({ data }) => {
       if (data.user) {
+        setEmail(data.user.email || '')
         setStep('portal')
-        loadAppointments(data.user.email!)
+        void loadAppointments()
       }
     })
-  }, [])
+  }, [loadAppointments, supabase])
 
   async function handleSendOtp(e: React.FormEvent) {
     e.preventDefault()
@@ -76,23 +93,8 @@ export default function AccountClient() {
       return
     }
     setStep('portal')
-    loadAppointments(email)
+    void loadAppointments()
     setLoading(false)
-  }
-
-  async function loadAppointments(userEmail: string) {
-    setLoadingAppts(true)
-    const { data } = await supabase
-      .from('appointments')
-      .select(`
-        id, booking_number, scheduled_date, scheduled_start, status, final_price, tenant_id,
-        appointment_services(service_name_ar),
-        customer_addresses(district_ar, city_ar)
-      `)
-      .order('scheduled_date', { ascending: false })
-      .limit(20)
-    setAppointments((data as unknown as Appointment[]) || [])
-    setLoadingAppts(false)
   }
 
   async function handleSignOut() {
@@ -231,6 +233,8 @@ export default function AccountClient() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 {[1, 2, 3].map(i => <div key={i} className="shimmer" style={{ height: 100, borderRadius: 16 }} />)}
               </div>
+            ) : appointmentsError ? (
+              <p role="alert" style={{ color: '#dc2626', fontSize: 13 }}>{appointmentsError}</p>
             ) : appointments.length === 0 ? (
               <div style={{ textAlign: 'center', padding: '48px 0', color: '#9ca3af' }}>
                 <div style={{ fontSize: 48, marginBottom: 12 }}>📅</div>

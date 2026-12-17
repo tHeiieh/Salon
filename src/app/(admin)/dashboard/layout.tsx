@@ -21,9 +21,10 @@ export default async function DashboardLayout({ children }: { children: React.Re
     .eq('id', user.id)
     .single()
 
-  if (!profile || !['salon_owner', 'salon_staff'].includes(profile.role)) {
-    redirect('/auth/login')
-  }
+  if (!profile) redirect('/auth/login')
+  if (profile.role === 'superadmin') redirect('/admin')
+  if (profile.role === 'employee') redirect('/portal')
+  if (!['salon_owner', 'salon_staff'].includes(profile.role)) redirect('/salovix')
 
   // Fetch tenant profile separately to avoid one-to-one join coercion issues
   const { data: tenantProfiles } = await admin

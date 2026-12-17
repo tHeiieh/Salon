@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import {
   BarChart2, Calendar, CreditCard, LayoutDashboard, LogOut, Package, Palette,
   PanelRightClose, PanelRightOpen, Receipt, Scissors, Settings, ShoppingCart,
@@ -41,12 +41,16 @@ interface Props {
 export function DashboardSidebar({ userProfile, mobileOpen, onClose }: Props) {
   const [collapsed, setCollapsed] = useState(false)
   const pathname = usePathname()
-  const tenantName = userProfile.tenants?.tenant_profiles?.[0]?.name_ar || 'إدارة الصالون'
+  const router = useRouter()
+  const dashboardPrefix = pathname.startsWith('/salovix/dashboard') ? '/salovix/dashboard' : '/dashboard'
+  const tenantName = pathname.startsWith('/salovix/dashboard')
+    ? 'SALOVIX'
+    : userProfile.tenants?.tenant_profiles?.[0]?.name_ar || 'إدارة الصالون'
   const CollapseIcon = collapsed ? PanelRightOpen : PanelRightClose
 
   async function handleSignOut() {
     await createClient().auth.signOut()
-    window.location.assign('/auth/login')
+    router.replace('/auth/login')
   }
 
   return (
@@ -63,7 +67,8 @@ export function DashboardSidebar({ userProfile, mobileOpen, onClose }: Props) {
         {NAV_GROUPS.map(group => (
           <div key={group.label} className={styles.navGroup}>
             <p className={styles.navLabel}>{group.label}</p>
-            {group.items.map(({ href, icon: Icon, label }) => {
+            {group.items.map(({ href: dashboardHref, icon: Icon, label }) => {
+              const href = dashboardHref.replace('/dashboard', dashboardPrefix)
               const active = pathname === href || (href !== '/dashboard' && pathname.startsWith(href + '/'))
               return (
                 <Link key={href} href={href} onClick={onClose} title={label} aria-label={label} aria-current={active ? 'page' : undefined}>

@@ -1,4 +1,4 @@
-import { Boxes, CalendarDays, CreditCard, Receipt, TrendingUp, UsersRound } from 'lucide-react'
+import { Boxes, CalendarDays, CreditCard, Receipt, Scissors, TrendingUp, UserRound, UsersRound } from 'lucide-react'
 
 export const reportsPath = '/dashboard/reports'
 
@@ -9,6 +9,8 @@ export const reports = {
   bookings: { title: 'الحجوزات', description: 'المواعيد حسب الأخصائية والحالة والخدمات المطلوبة.', icon: CalendarDays, action: '/dashboard/appointments' },
   customers: { title: 'العملاء', description: 'العملاء الجدد والحاليون وغير النشطين.', icon: UsersRound, action: '/dashboard/customers' },
   revenue: { title: 'الإيرادات', description: 'المبالغ المحصّلة من نقاط البيع والدفع الإلكتروني.', icon: TrendingUp, action: '/dashboard/cashier' },
+  specialists: { title: 'أداء الأخصائيات', description: 'الحجوزات المكتملة والملغاة وإيرادات كل أخصائية.', icon: UserRound, action: '/dashboard/employees' },
+  services: { title: 'أداء الخدمات', description: 'الخدمات الأكثر طلبًا وإيراداتها حسب الفترة والفئة.', icon: Scissors, action: '/dashboard/services' },
 } as const
 
 export type ReportKind = keyof typeof reports

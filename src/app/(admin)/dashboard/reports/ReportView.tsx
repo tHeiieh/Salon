@@ -3,6 +3,7 @@ import { ChevronLeft } from 'lucide-react'
 import { getSalonDashboardContext } from '@/lib/server/getAuthContext'
 import { reportHref, reports, reportsPath, type ReportKind, type SearchParams } from './catalog'
 import { DemoNotice } from './DemoNotice'
+import { PrintReportButton } from './ReportActions'
 import { getDateFilters, loadReport, param, type ReportData } from './report-data'
 import ui from '../operations.module.css'
 import styles from './reports.module.css'
@@ -53,7 +54,9 @@ export async function ReportView({ kind, params, paymentsLedger = false }: { kin
           <h1>{paymentsLedger ? 'سجل المدفوعات' : `تقرير ${report.title}`}</h1>
           <p className={styles.subtitle}>{report.description}</p>
         </div>
-        <div className={ui.controls}>
+        <div className={`${ui.controls} ${styles.reportActions}`}>
+          <Link className={ui.secondary} href={`/dashboard/reports/export/${kind}?${values.toString()}`}>تصدير CSV</Link>
+          <PrintReportButton className={ui.secondary} />
           {(kind === 'payments' || kind === 'revenue') && (
             <Link className={ui.secondary} href={reportHref(`${reportsPath}/${kind === 'payments' ? 'revenue' : 'payments'}`, demo)}>
               {kind === 'payments' ? 'تقرير الإيرادات' : 'تقرير المدفوعات'}

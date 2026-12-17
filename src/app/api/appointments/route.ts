@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient as createAdminClient } from '@supabase/supabase-js'
+import { createClient as createServerClient } from '@/lib/supabase/server'
 import { checkSlotAvailability } from '@/lib/scheduling'
 import { BOOKABLE_STAFF_FILTER } from '@/lib/staff-jobs'
-import { calculateVAT, calculateEndTime, formatPhoneSA, VAT_RATE } from '@/lib/utils'
+import { calculateVAT, calculateEndTime, formatPhoneSA } from '@/lib/utils'
 import { z } from 'zod'
 
 // Zod v4 enforces strict RFC 4122 variant bits; demo/legacy IDs use format-only UUIDs
@@ -39,6 +40,22 @@ export async function POST(req: NextRequest) {
       process.env.SUPABASE_SERVICE_ROLE_KEY!,
       { auth: { persistSession: false } }
     )
+    const sessionClient = await createServerClient()
+    const { data: { user } } = await sessionClient.auth.getUser()
+    let customerUserId: string | null = null
+    let customerEmail: string | null = null
+    if (user?.email) {
+      const { data: profile, error: profileError } = await supabase.from('user_profiles')
+        .select('role').eq('id', user.id).maybeSingle()
+      if (profileError) {
+        console.error('Booking customer profile lookup failed', profileError.code)
+        return NextResponse.json({ error: 'Could not verify customer account' }, { status: 500 })
+      }
+      if (profile?.role === 'customer') {
+        customerUserId = user.id
+        customerEmail = user.email
+      }
+    }
 
     // 1. Verify tenant is active
     const { data: tenant } = await supabase
@@ -162,19 +179,48 @@ export async function POST(req: NextRequest) {
     const phone = formatPhoneSA(data.customerPhone)
     let customerId: string
 
-    const { data: existingCustomer } = await supabase
+    const { data: existingCustomer, error: existingCustomerError } = await supabase
       .from('customers')
-      .select('id')
+      .select('id,user_id,email')
       .eq('tenant_id', data.tenantId)
       .eq('phone', phone)
-      .single()
+      .maybeSingle()
 
+    if (existingCustomerError) {
+      return NextResponse.json({ error: 'Failed to find customer' }, { status: 500 })
+    }
     if (existingCustomer) {
+      if (customerUserId && existingCustomer.user_id && existingCustomer.user_id !== customerUserId) {
+        return NextResponse.json({ error: 'رقم الجوال مرتبط بحساب آخر. تواصلي مع الصالون للمساعدة.' }, { status: 409 })
+      }
+      if (customerUserId && existingCustomer.user_id !== customerUserId) {
+        if (existingCustomer.email?.toLowerCase() !== customerEmail?.toLowerCase()) {
+          return NextResponse.json({ error: 'تعذّر ربط هذا الحجز بحسابك. تواصلي مع الصالون للتحقق من بيانات العميلة.' }, { status: 409 })
+        }
+        const { data: linkedCustomer, error: linkError } = await supabase.from('customers')
+          .update({ user_id: customerUserId })
+          .eq('id', existingCustomer.id).eq('tenant_id', data.tenantId).is('user_id', null)
+          .select('id').maybeSingle()
+        if (linkError) return NextResponse.json({ error: 'Failed to link customer account' }, { status: 500 })
+        if (!linkedCustomer) {
+          const { data: currentCustomer } = await supabase.from('customers')
+            .select('user_id').eq('id', existingCustomer.id).eq('tenant_id', data.tenantId).maybeSingle()
+          if (currentCustomer?.user_id !== customerUserId) {
+            return NextResponse.json({ error: 'تعذّر ربط هذا الحجز بحسابك. تواصلي مع الصالون للتحقق من بيانات العميلة.' }, { status: 409 })
+          }
+        }
+      }
       customerId = existingCustomer.id
     } else {
       const { data: newCustomer, error: custErr } = await supabase
         .from('customers')
-        .insert({ tenant_id: data.tenantId, name: data.customerName, phone })
+        .insert({
+          tenant_id: data.tenantId,
+          name: data.customerName,
+          phone,
+          email: customerEmail,
+          user_id: customerUserId,
+        })
         .select('id')
         .single()
       if (custErr || !newCustomer) {

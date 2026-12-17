@@ -19,23 +19,25 @@ export async function POST(
       { auth: { persistSession: false } }
     )
 
-    // Find customer by user's email
-    const { data: customer } = await admin
-      .from('customers')
-      .select('id, tenant_id')
-      .eq('email', user.email!)
-      .limit(1)
-      .single()
+    const { data: userProfile } = await admin.from('user_profiles')
+      .select('tenant_id,role').eq('id', user.id).maybeSingle()
+    if (!userProfile || !['customer', 'salon_owner', 'salon_staff'].includes(userProfile.role)) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    }
 
-    if (!customer) return NextResponse.json({ error: 'Customer not found' }, { status: 404 })
-
-    // Find the appointment and verify ownership
-    const { data: appointment } = await admin
-      .from('appointments')
+    let appointmentQuery = admin.from('appointments')
       .select('id, status, scheduled_date, tenant_id')
       .eq('id', id)
-      .eq('customer_id', customer.id)
-      .single()
+    if (userProfile.role === 'customer') {
+      const { data: customer } = await admin.from('customers')
+        .select('id').eq('user_id', user.id).maybeSingle()
+      if (!customer) return NextResponse.json({ error: 'Appointment not found' }, { status: 404 })
+      appointmentQuery = appointmentQuery.eq('customer_id', customer.id)
+    } else {
+      if (!userProfile.tenant_id) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+      appointmentQuery = appointmentQuery.eq('tenant_id', userProfile.tenant_id)
+    }
+    const { data: appointment } = await appointmentQuery.maybeSingle()
 
     if (!appointment) return NextResponse.json({ error: 'Appointment not found' }, { status: 404 })
 
@@ -52,7 +54,7 @@ export async function POST(
       .limit(1)
       .single()
 
-    if (profile?.cancellation_hours) {
+    if (userProfile.role === 'customer' && profile?.cancellation_hours) {
       // Parse scheduled date + time to check if within allowed window
       const { data: apptFull } = await admin
         .from('appointments')
@@ -84,7 +86,7 @@ export async function POST(
       appointment_id: id,
       tenant_id: appointment.tenant_id,
       new_status: 'cancelled',
-      note: 'Cancelled by customer',
+      note: userProfile.role === 'customer' ? 'Cancelled by customer' : 'Cancelled by salon staff',
     })
 
     return NextResponse.json({ success: true })

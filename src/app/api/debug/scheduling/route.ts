@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
+import { createClient as createServerClient } from '@/lib/supabase/server'
 import { BOOKABLE_STAFF_FILTER } from '@/lib/staff-jobs'
 
 function getAdminClient() {
@@ -15,7 +16,16 @@ export async function GET(req: NextRequest) {
   const tenantId = searchParams.get('tenantId')
   if (!tenantId) return NextResponse.json({ error: 'tenantId required' }, { status: 400 })
 
+  const sessionClient = await createServerClient()
+  const { data: { user } } = await sessionClient.auth.getUser()
+  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+
   const supabase = getAdminClient()
+  const { data: profile } = await supabase.from('user_profiles')
+    .select('tenant_id, role').eq('id', user.id).maybeSingle()
+  if (!profile || !['salon_owner', 'salon_staff'].includes(profile.role) || profile.tenant_id !== tenantId) {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  }
 
   const [empRes, schedRes, svcRes, empSvcRes, catRes] = await Promise.all([
     supabase.from('employees').select('id, name_ar, is_active').eq('tenant_id', tenantId).or(BOOKABLE_STAFF_FILTER),

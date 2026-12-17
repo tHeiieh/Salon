@@ -35,5 +35,11 @@ export async function GET() {
   if (profile.role === 'employee') {
     return NextResponse.redirect(new URL('/portal', base))
   }
+  if (profile.role === 'customer') {
+    return NextResponse.redirect(new URL('/account', base))
+  }
+  if (!['salon_owner', 'salon_staff'].includes(profile.role)) {
+    return NextResponse.redirect(new URL('/salovix', base))
+  }
   return NextResponse.redirect(new URL('/dashboard', base))
 }

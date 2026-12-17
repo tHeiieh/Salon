@@ -52,7 +52,7 @@ export async function middleware(request: NextRequest) {
   }
 
   // Protect admin routes
-  if (pathname.startsWith('/dashboard')) {
+  if (pathname.startsWith('/dashboard') || pathname.startsWith('/salovix/dashboard')) {
     if (!user) {
       return NextResponse.redirect(new URL('/auth/login', request.url))
     }

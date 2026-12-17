@@ -7,18 +7,33 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const supabase = await createClient()
 
   const { data: { user } } = await supabase.auth.getUser()
-  const isAuthenticated = !!user
+  const admin = createAdminClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!,
+    { auth: { persistSession: false } }
+  )
 
-  // Public read: exclude customer PII (name/phone/full address) for unauthenticated callers
-  const selectFields = isAuthenticated
+  const selectFields = user
     ? `*, customer:customers(name, phone), employee:employees(name_ar, name_en, photo_url), address:customer_addresses(*), services:appointment_services(*)`
     : `id, booking_number, scheduled_date, scheduled_start, scheduled_end, status, payment_status, final_price, tenant_id, employee:employees(name_ar, name_en, photo_url), services:appointment_services(*)`
 
-  const { data: appointment, error } = await supabase
-    .from('appointments')
-    .select(selectFields)
-    .eq('id', id)
-    .single()
+  let query = admin.from('appointments').select(selectFields).eq('id', id)
+  if (user) {
+    const { data: profile } = await admin.from('user_profiles')
+      .select('tenant_id,role').eq('id', user.id).maybeSingle()
+    if (profile?.role === 'customer') {
+      const { data: customer } = await admin.from('customers')
+        .select('id').eq('user_id', user.id).maybeSingle()
+      if (!customer) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+      query = query.eq('customer_id', customer.id)
+    } else if (profile && ['salon_owner', 'salon_staff'].includes(profile.role) && profile.tenant_id) {
+      query = query.eq('tenant_id', profile.tenant_id)
+    } else {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    }
+  }
+
+  const { data: appointment, error } = await query.maybeSingle()
 
   if (error || !appointment) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 })

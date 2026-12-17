@@ -20,11 +20,12 @@ interface Props {
   employees: Employee[]
   onClose: () => void
   onBooked?: (id: string) => void
+  brandName?: string
 }
 
 const STEPS = ['الخدمات', 'العنوان', 'الموعد', 'الدفع', 'التأكيد']
 
-export function BookingFlow({ tenant, displayWord, initialServices, allCategories, employees, onClose, onBooked }: Props) {
+export function BookingFlow({ tenant, displayWord, initialServices, allCategories, employees, onClose, onBooked, brandName }: Props) {
   const [step, setStep] = useState(1)
   const [bookingState, setBookingState] = useState<BookingState>({
     tenantId: tenant.tenant_id,
@@ -71,7 +72,7 @@ export function BookingFlow({ tenant, displayWord, initialServices, allCategorie
           <ArrowRight size={16} aria-hidden="true" />
           {step === 1 || step === STEPS.length ? 'الصالون' : 'رجوع'}
         </button>
-        <strong>{tenant.name_ar || tenant.name_en}</strong>
+        <strong>{brandName || tenant.name_ar || tenant.name_en}</strong>
         <button type="button" className={styles.close} onClick={onClose} aria-label="إغلاق الحجز">
           <X size={19} />
         </button>

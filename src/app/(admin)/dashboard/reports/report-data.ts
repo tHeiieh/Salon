@@ -56,12 +56,15 @@ function plusDays(day: string, days: number) {
 }
 
 export function getDateFilters(kind: ReportKind, params: SearchParams) {
-  if (kind === 'stock' || kind === 'customers') return { values: {}, filters: [], invalid: false }
+  if (kind === 'stock') return { values: {}, filters: [], invalid: false }
   const today = nowInSalon()
   const from = param(params, 'from') || `${today.slice(0, 7)}-01`
   const monthEnd = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0)).toISOString().slice(0, 10)
   const to = param(params, 'to') || (kind === 'bookings' ? monthEnd : today)
-  const label = { bookings: 'الموعد', expenses: 'التسجيل', payments: 'العملية', revenue: 'التحصيل' }[kind]
+  const label = {
+    bookings: 'الموعد', expenses: 'التسجيل', payments: 'العملية', revenue: 'التحصيل',
+    customers: 'التسجيل', specialists: 'الموعد', services: 'الموعد',
+  }[kind]
   const filters: Filter[] = [{ name: 'from', label: `تاريخ ${label} من`, type: 'date' }, { name: 'to', label: 'إلى', type: 'date' }]
   return { values: { from, to }, filters, invalid: !dayParser.safeParse(from).success || !dayParser.safeParse(to).success || to < from }
 }
@@ -255,7 +258,7 @@ async function bookingsReport({ admin, tenantId, demo }: ReportContext, params: 
   }
 }
 
-async function customersReport({ admin, tenantId, demo }: ReportContext, params: SearchParams): Promise<ReportData> {
+async function customersReport({ admin, tenantId, demo }: ReportContext, params: SearchParams, from: string, to: string): Promise<ReportData> {
   const today = nowInSalon()
   const newFrom = plusDays(today, -29)
   const newSince = Date.parse(midnight(newFrom))
@@ -276,7 +279,8 @@ async function customersReport({ admin, tenantId, demo }: ReportContext, params:
   }
   const labels = { new: 'جديد', current: 'حالي', inactive: 'غير نشط' }
   const q = param(params, 'q').toLowerCase()
-  const searched = customers.filter(customer => customer.name.toLowerCase().includes(q) || customer.phone.includes(q)).map(customer => ({
+  const searched = customers.filter(customer => withinPeriod(customer.created_at, from, to)
+    && (customer.name.toLowerCase().includes(q) || customer.phone.includes(q))).map(customer => ({
     ...customer,
     lastVisit: latest.get(customer.id),
     segment: (customer.created_at && Date.parse(customer.created_at) >= newSince ? 'new'
@@ -297,6 +301,100 @@ async function customersReport({ admin, tenantId, demo }: ReportContext, params:
   }
 }
 
+async function specialistsReport({ admin, tenantId, demo }: ReportContext, params: SearchParams, from: string, to: string): Promise<ReportData> {
+  const appointments = demo?.bookings.filter(appointment => withinPeriod(appointment.scheduled_date, from, to))
+    ?? await readRows((start, end) => admin.from('appointments')
+      .select('id,employee_id,status,final_price,scheduled_date,employee:employees!inner(name_ar)')
+      .eq('tenant_id', tenantId).gte('scheduled_date', from).lte('scheduled_date', to)
+      .not('employee_id', 'is', null)
+      .order('scheduled_date', { ascending: false }).order('id').range(start, end))
+  const results = new Map<string, { name: string; total: number; completed: number; cancelled: number; revenue: number }>()
+  for (const appointment of appointments) {
+    if (!appointment.employee_id) continue
+    const employee = related(appointment.employee)
+    const result = results.get(appointment.employee_id) ?? {
+      name: employee?.name_ar ?? 'أخصائية',
+      total: 0,
+      completed: 0,
+      cancelled: 0,
+      revenue: 0,
+    }
+    result.total += 1
+    if (appointment.status === 'completed') {
+      result.completed += 1
+      result.revenue += amount(appointment.final_price)
+    }
+    if (['cancelled', 'rejected', 'no_show'].includes(appointment.status)) result.cancelled += 1
+    results.set(appointment.employee_id, result)
+  }
+  const q = param(params, 'q').toLowerCase()
+  const selected = [...results.entries()].filter(([, result]) => result.name.toLowerCase().includes(q))
+  return {
+    filters: [{ name: 'q', label: 'اسم الأخصائية', type: 'search' }],
+    columns: ['الأخصائية', 'إجمالي الحجوزات', 'المكتملة', 'الملغاة أو الفائتة', 'إيراد الحجوزات المكتملة'],
+    stats: [
+      count('الأخصائيات', selected.length),
+      count('الحجوزات المكتملة', selected.reduce((sum, [, result]) => sum + result.completed, 0)),
+      { label: 'الإيراد المكتمل', value: formatCurrency(selected.reduce((sum, [, result]) => sum + result.revenue, 0)) },
+    ],
+    rows: selected.map(([id, result]) => ({
+      id,
+      cells: [result.name, number(result.total), number(result.completed), number(result.cancelled), formatCurrency(result.revenue)],
+    })),
+  }
+}
+
+async function servicesReport({ admin, tenantId, demo }: ReportContext, params: SearchParams, from: string, to: string): Promise<ReportData> {
+  const bookedServices = demo
+    ? demo.bookings.filter(appointment => withinPeriod(appointment.scheduled_date, from, to))
+      .flatMap(appointment => appointment.services.map(service => ({
+        service_name_ar: service.service_name_ar,
+        price: appointment.final_price / appointment.services.length,
+        status: appointment.status,
+        category: '—',
+      })))
+    : (await readRows((start, end) => admin.from('appointment_services')
+      .select('id,service_name_ar,price,appointment:appointments!inner(tenant_id,status,scheduled_date),service:services(category:service_categories(name_ar))')
+      .eq('appointment.tenant_id', tenantId).gte('appointment.scheduled_date', from).lte('appointment.scheduled_date', to)
+      .order('id').range(start, end))).map(booked => ({
+        service_name_ar: booked.service_name_ar,
+        price: booked.price,
+        status: related(booked.appointment)?.status ?? '',
+        category: text(related(related(booked.service)?.category)?.name_ar),
+      }))
+  const byService = new Map<string, { category: string; count: number; completed: number; revenue: number }>()
+  for (const booked of bookedServices) {
+    const service = byService.get(booked.service_name_ar) ?? { category: booked.category, count: 0, completed: 0, revenue: 0 }
+    service.count += 1
+    if (booked.status === 'completed') {
+      service.completed += 1
+      service.revenue += amount(booked.price)
+    }
+    byService.set(booked.service_name_ar, service)
+  }
+  const category = param(params, 'category')
+  const q = param(params, 'q').toLowerCase()
+  const selected = [...byService.entries()].filter(([name, result]) =>
+    name.toLowerCase().includes(q) && matching(category, result.category))
+  return {
+    filters: [
+      { name: 'q', label: 'اسم الخدمة', type: 'search' },
+      { name: 'category', label: 'الفئة', options: [...new Set([...byService.values()].map(item => item.category).filter(value => value !== '—'))]
+        .sort().map(value => ({ value, label: value })) },
+    ],
+    columns: ['الخدمة', 'الفئة', 'عدد الحجوزات', 'الحجوزات المكتملة', 'إيراد الحجوزات المكتملة'],
+    stats: [
+      count('الخدمات المطلوبة', selected.length),
+      count('الحجوزات المكتملة', selected.reduce((sum, [, result]) => sum + result.completed, 0)),
+      { label: 'الإيراد المكتمل', value: formatCurrency(selected.reduce((sum, [, result]) => sum + result.revenue, 0)) },
+    ],
+    rows: selected.map(([name, result]) => ({
+      id: name,
+      cells: [name, result.category, number(result.count), number(result.completed), formatCurrency(result.revenue)],
+    })),
+  }
+}
+
 export async function loadReport(kind: ReportKind, context: Context, params: SearchParams, from: string, to: string, demo = false) {
   const reportContext = demo ? { ...context, demo: createReportDemo(nowInSalon(), plusDays) } : context
   switch (kind) {
@@ -304,7 +402,9 @@ export async function loadReport(kind: ReportKind, context: Context, params: Sea
     case 'expenses': return expensesReport(reportContext, params, from, to)
     case 'payments': return paymentsReport(reportContext, params, from, to, false)
     case 'bookings': return bookingsReport(reportContext, params, from, to)
-    case 'customers': return customersReport(reportContext, params)
+    case 'customers': return customersReport(reportContext, params, from, to)
     case 'revenue': return paymentsReport(reportContext, params, from, to, true)
+    case 'specialists': return specialistsReport(reportContext, params, from, to)
+    case 'services': return servicesReport(reportContext, params, from, to)
   }
 }
