@@ -55,3 +55,4 @@ export function readExpenseDetails(notes: string | null): ExpenseDetails {
 export function writeExpenseDetails(details: ExpenseDetails) {
   return details.recipientType ? DETAILS_PREFIX + JSON.stringify(details) : details.item || null
 }
+
