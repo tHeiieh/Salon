@@ -19,11 +19,12 @@ interface Props {
   allCategories: ServiceCategory[]
   employees: Employee[]
   onClose: () => void
+  onBooked?: (id: string) => void
 }
 
 const STEPS = ['الخدمات', 'العنوان', 'الموعد', 'الدفع', 'التأكيد']
 
-export function BookingFlow({ tenant, displayWord, initialServices, allCategories, employees, onClose }: Props) {
+export function BookingFlow({ tenant, displayWord, initialServices, allCategories, employees, onClose, onBooked }: Props) {
   const [step, setStep] = useState(1)
   const [bookingState, setBookingState] = useState<BookingState>({
     tenantId: tenant.tenant_id,
@@ -94,6 +95,7 @@ export function BookingFlow({ tenant, displayWord, initialServices, allCategorie
             {step === 4 && (
               <Step4Payment {...stepProps} tenant={tenant} onNext={id => {
                 setBookingId(id)
+                onBooked?.(id)
                 goNext()
               }} />
             )}
