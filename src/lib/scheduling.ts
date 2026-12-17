@@ -37,13 +37,14 @@ async function getEmployeeBookedSlots(
   date: string,
   travelBuffer: number
 ): Promise<Array<{ start: string; end: string }>> {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('appointments')
     .select('scheduled_start, scheduled_end')
     .eq('employee_id', employeeId)
     .eq('scheduled_date', date)
     .not('status', 'in', '("cancelled","rejected","no_show")')
 
+  if (error) throw new Error(`Booked appointment lookup failed (${error.code})`)
   if (!data) return []
   return data.map(a => ({
     start: subtractMinutes(a.scheduled_start, travelBuffer),
@@ -70,6 +71,35 @@ function subtractMinutes(time: string, mins: number): string {
   return minutesToTime(Math.max(0, timeToMinutes(time) - mins))
 }
 
+function getLocalDateTime(timeZone: string) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date())
+  const value = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find(part => part.type === type)?.value ?? ''
+  return {
+    date: `${value('year')}-${value('month')}-${value('day')}`,
+    time: `${value('hour')}:${value('minute')}`,
+  }
+}
+
+async function getTenantTimeZone(supabase: SupabaseClient, tenantId: string) {
+  const { data, error } = await supabase.from('tenant_profiles')
+    .select('timezone').eq('tenant_id', tenantId).limit(1).maybeSingle()
+  if (error) throw new Error(`Tenant timezone lookup failed (${error.code})`)
+  return data?.timezone || 'Asia/Riyadh'
+}
+
+function isInFuture(date: string, time: string, today: string, currentTime: string) {
+  return date > today || (date === today && time > currentTime)
+}
+
 function slotConflicts(
   slotStart: string,
   slotEnd: string,
@@ -88,6 +118,7 @@ export async function getAvailableSlots(query: AvailabilityQuery): Promise<Avail
   const supabase = getAdminClient()
   const duration = totalDuration(query.services)
   const dayOfWeek = getDayOfWeek(query.date)
+  const now = getLocalDateTime(await getTenantTimeZone(supabase, query.tenantId))
 
   // Get active employees for this tenant who can deliver all requested services
   let employeesQuery = supabase
@@ -105,7 +136,8 @@ export async function getAvailableSlots(query: AvailabilityQuery): Promise<Avail
     employeesQuery = employeesQuery.eq('id', query.employeeId)
   }
 
-  const { data: employees } = await employeesQuery
+  const { data: employees, error: employeesError } = await employeesQuery
+  if (employeesError) throw new Error(`Availability employee lookup failed (${employeesError.code})`)
 
   if (!employees?.length) return { slots: [], employees: [] }
 
@@ -117,12 +149,13 @@ export async function getAvailableSlots(query: AvailabilityQuery): Promise<Avail
   })
 
   // Check time off
-  const { data: timeOff } = await supabase
+  const { data: timeOff, error: timeOffError } = await supabase
     .from('employee_time_off')
     .select('employee_id')
     .eq('tenant_id', query.tenantId)
     .lte('start_date', query.date)
     .gte('end_date', query.date)
+  if (timeOffError) throw new Error(`Availability time-off lookup failed (${timeOffError.code})`)
 
   const offEmployeeIds = new Set((timeOff || []).map((t: { employee_id: string }) => t.employee_id))
   const workingEmployees = qualifiedEmployees.filter(emp => !offEmployeeIds.has(emp.id))
@@ -151,7 +184,8 @@ export async function getAvailableSlots(query: AvailabilityQuery): Promise<Avail
 
     while (timeToMinutes(slotTime) + duration <= timeToMinutes(endTime)) {
       const slotEnd = addMinutesToTime(slotTime, duration)
-      if (!slotConflicts(slotTime, slotEnd, bookedSlots)) {
+      if (isInFuture(query.date, slotTime, now.date, now.time) &&
+          !slotConflicts(slotTime, slotEnd, bookedSlots)) {
         if (!allSlotMap.has(slotTime)) {
           allSlotMap.set(slotTime, { available: true, employeeId: emp.id })
         }
@@ -186,17 +220,34 @@ export async function checkSlotAvailability(
 ): Promise<boolean> {
   const supabase = getAdminClient()
   const endTime = addMinutesToTime(startTime, durationMinutes)
+  const dayOfWeek = getDayOfWeek(date)
 
-  const { data: emp } = await supabase
+  const { data: emp, error: employeeError } = await supabase
     .from('employees')
-    .select('travel_buffer_minutes')
+    .select('travel_buffer_minutes, schedules:employee_schedules(start_time,end_time,is_working,day_of_week)')
     .eq('id', employeeId)
     .eq('tenant_id', tenantId)
     .eq('is_active', true)
     .or(BOOKABLE_STAFF_FILTER)
     .maybeSingle()
 
+  if (employeeError) throw new Error(`Booking employee lookup failed (${employeeError.code})`)
   if (!emp) return false
+  const schedule = emp.schedules?.find(row => row.day_of_week === dayOfWeek && row.is_working)
+  if (!schedule ||
+      timeToMinutes(startTime) < timeToMinutes(schedule.start_time) ||
+      timeToMinutes(endTime) > timeToMinutes(schedule.end_time)) return false
+
+  const { data: timeOff, error: timeOffError } = await supabase.from('employee_time_off')
+    .select('id').eq('tenant_id', tenantId).eq('employee_id', employeeId)
+    .lte('start_date', date).gte('end_date', date).limit(1)
+  if (timeOffError) throw new Error(`Employee time-off lookup failed (${timeOffError.code})`)
+  if (timeOff?.length) return false
+
+  const timeZone = await getTenantTimeZone(supabase, tenantId)
+  const now = getLocalDateTime(timeZone)
+  if (!isInFuture(date, startTime, now.date, now.time)) return false
+
   const buffer = emp.travel_buffer_minutes || 30
   const bookedSlots = await getEmployeeBookedSlots(supabase, employeeId, date, buffer)
   return !slotConflicts(startTime, endTime, bookedSlots)

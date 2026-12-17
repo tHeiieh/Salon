@@ -15,6 +15,26 @@ interface SalovixUser {
   createdAt: string
 }
 
+function getSignupErrorMessage(code: string | undefined, message: string) {
+  const normalized = `${code ?? ''} ${message}`.toLowerCase()
+  if (/already registered|already exists|user_already_exists/.test(normalized)) {
+    return 'هذا البريد مسجل مسبقًا. سجّلي الدخول أو استخدمي بريدًا آخر.'
+  }
+  if (/weak_password|password.*(short|length)|at least \d+ characters/.test(normalized)) {
+    return 'كلمة المرور قصيرة جدًا. اختاري كلمة مرور أقوى.'
+  }
+  if (/invalid.*email|email_address_invalid/.test(normalized)) {
+    return 'تحققي من صيغة البريد الإلكتروني.'
+  }
+  if (/signup_disabled|signups not allowed/.test(normalized)) {
+    return 'إنشاء الحسابات متوقف حاليًا. تواصلي مع إدارة الصالون.'
+  }
+  if (/database error|unexpected_failure|500/.test(normalized)) {
+    return 'تعذّر تهيئة الحساب في النظام. أبلغي إدارة الصالون بهذه المشكلة.'
+  }
+  return 'تعذّر إنشاء الحساب. تحققي من البريد وكلمة المرور وحاولي مرة أخرى.'
+}
+
 function toSalovixUser(user: AuthUser): SalovixUser {
   return {
     id: user.id,
@@ -86,7 +106,12 @@ export default function SalovixPage() {
             options: { data: { name: authName.trim(), phone: authPhone.trim() } },
           })
       if (result.error) {
-        setAuthError(authModal === 'signin' ? 'بيانات الدخول غير صحيحة' : 'تعذّر إنشاء الحساب. تحقق من البيانات وحاول مرة أخرى.')
+        if (authModal === 'signup') {
+          console.error('Customer signup failed', result.error.code)
+        }
+        setAuthError(authModal === 'signin'
+          ? 'بيانات الدخول غير صحيحة'
+          : getSignupErrorMessage(result.error.code, result.error.message))
         return
       }
       if (!result.data.session) {

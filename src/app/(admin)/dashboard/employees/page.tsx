@@ -6,7 +6,7 @@ export default async function EmployeesPage() {
   const { tenantId, admin } = await getSalonDashboardContext()
   const directory = await Promise.all([
     loadDirectoryRows<EmployeeRecord & TeamEmployee>((start, end) => admin.from('employees')
-      .select('id,user_id,name_ar,name_en,phone,is_active,specializations,schedules:employee_schedules(day_of_week,is_working)')
+      .select('id,user_id,name_ar,name_en,phone,is_active,specializations,schedules:employee_schedules(day_of_week,is_working,start_time,end_time)')
       .eq('tenant_id', tenantId).order('id').range(start, end)),
     loadStaffProfiles(admin, tenantId),
   ]).catch((error: unknown) => {

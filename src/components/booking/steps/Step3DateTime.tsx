@@ -17,20 +17,34 @@ interface Props {
   primaryColor: string
 }
 
-function generateDates(count = 14): Date[] {
-  const today = startOfDay(new Date())
+function dateInTimeZone(timeZone: string) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date())
+  const value = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find(part => part.type === type)?.value ?? ''
+  return `${value('year')}-${value('month')}-${value('day')}`
+}
+
+function generateDates(timeZone: string, count = 14): Date[] {
+  const [year, month, day] = dateInTimeZone(timeZone).split('-').map(Number)
+  const today = startOfDay(new Date(year, month - 1, day))
   return Array.from({ length: count }, (_, i) => addDays(today, i))
 }
 
 export function Step3DateTime({ tenant, state, updateState, onNext, employees, primaryColor }: Props) {
   const p = primaryColor
-  const [dates] = useState(generateDates())
+  const [dates] = useState(() => generateDates(tenant.timezone || 'Asia/Riyadh'))
   const [selectedDate, setSelectedDate] = useState<Date | null>(null)
   const [slots, setSlots] = useState<TimeSlot[]>([])
   const [selectedSlot, setSelectedSlot] = useState<TimeSlot | null>(null)
   const [selectedEmployee, setSelectedEmployee] = useState<Employee | 'any'>('any')
   const [availableEmployees, setAvailableEmployees] = useState<Employee[] | null>(null)
   const [loading, setLoading] = useState(false)
+  const [availabilityError, setAvailabilityError] = useState('')
 
   const selectedServiceIds = state.selectedServices.map(s => s.id)
   const selectedDayOfWeek = selectedDate ? selectedDate.getDay() : null
@@ -73,14 +87,26 @@ export function Step3DateTime({ tenant, state, updateState, onNext, employees, p
     return true
   })
 
-  useEffect(() => {
-    if (!selectedDate) {
-      setAvailableEmployees(null)
-      return
-    }
+  function chooseDate(date: Date) {
+    setSelectedDate(date)
     setLoading(true)
     setSlots([])
     setSelectedSlot(null)
+    setAvailabilityError('')
+  }
+
+  function chooseEmployee(employee: Employee | 'any') {
+    setSelectedEmployee(employee)
+    setLoading(Boolean(selectedDate))
+    setSlots([])
+    setSelectedSlot(null)
+    setAvailabilityError('')
+  }
+
+  useEffect(() => {
+    if (!selectedDate) {
+      return
+    }
 
     const dateStr = format(selectedDate, 'yyyy-MM-dd')
     const params = new URLSearchParams({
@@ -92,16 +118,25 @@ export function Step3DateTime({ tenant, state, updateState, onNext, employees, p
       params.set('employeeId', selectedEmployee.id)
     }
 
-    fetch(`/api/appointments/availability?${params}`)
-      .then(r => r.json())
-      .then(d => {
+    const controller = new AbortController()
+    fetch(`/api/appointments/availability?${params}`, { signal: controller.signal })
+      .then(async response => {
+        const d = await response.json()
+        if (!response.ok) throw new Error(d.error || 'تعذّر تحميل المواعيد المتاحة')
         setSlots(d.slots || [])
         if (selectedEmployee === 'any' && Array.isArray(d.employees)) {
           setAvailableEmployees(d.employees)
         }
       })
-      .catch(() => setSlots([]))
-      .finally(() => setLoading(false))
+      .catch(error => {
+        if (error instanceof DOMException && error.name === 'AbortError') return
+        setSlots([])
+        setAvailabilityError(error instanceof Error ? error.message : 'تعذّر تحميل المواعيد المتاحة')
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
+    return () => controller.abort()
   }, [selectedDate, selectedEmployee, state.tenantId, state.selectedServices])
 
   function handleNext() {
@@ -136,7 +171,7 @@ export function Step3DateTime({ tenant, state, updateState, onNext, employees, p
           <p style={{ fontSize: 11, fontWeight: 800, color: '#a89080', margin: '0 0 10px', letterSpacing: '0.03em' }}>المتخصصة</p>
           <div className="custom-scrollbar" style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 4 }}>
             <button
-              onClick={() => setSelectedEmployee('any')}
+              onClick={() => chooseEmployee('any')}
               style={{
                 flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6,
                 padding: '10px 14px', borderRadius: 4, cursor: 'pointer', border: 'none', fontFamily: 'inherit', minWidth: 72,
@@ -163,7 +198,7 @@ export function Step3DateTime({ tenant, state, updateState, onNext, employees, p
               return (
                 <button
                   key={emp.id}
-                  onClick={() => setSelectedEmployee(emp)}
+                  onClick={() => chooseEmployee(emp)}
                   style={{
                     flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6,
                     padding: '10px 14px', borderRadius: 4, cursor: 'pointer', border: 'none', fontFamily: 'inherit', minWidth: 72,
@@ -198,11 +233,11 @@ export function Step3DateTime({ tenant, state, updateState, onNext, employees, p
         <div className="custom-scrollbar" style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 4 }}>
           {dates.map(date => {
             const isSelected = selectedDate && format(date, 'yyyy-MM-dd') === format(selectedDate, 'yyyy-MM-dd')
-            const isToday = format(date, 'yyyy-MM-dd') === format(new Date(), 'yyyy-MM-dd')
+            const isToday = format(date, 'yyyy-MM-dd') === dateInTimeZone(tenant.timezone || 'Asia/Riyadh')
             return (
               <button
                 key={date.toISOString()}
-                onClick={() => setSelectedDate(date)}
+                onClick={() => chooseDate(date)}
                 style={{
                   flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'center',
                   padding: '10px 14px', borderRadius: 4, border: 'none', cursor: 'pointer',
@@ -232,6 +267,10 @@ export function Step3DateTime({ tenant, state, updateState, onNext, employees, p
                 <div key={i} className="shimmer" style={{ height: 46, borderRadius: 4 }} />
               ))}
             </div>
+          ) : availabilityError ? (
+            <p role="alert" style={{ textAlign: 'center', padding: '24px 12px', color: '#9f2728', fontSize: 13 }}>
+              {availabilityError}
+            </p>
           ) : availableSlots.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '32px 0', color: '#a89080' }}>
               <Calendar size={32} style={{ margin: '0 auto 8px', opacity: 0.2 }} />

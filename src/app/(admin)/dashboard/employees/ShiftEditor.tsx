@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, type FormEvent } from 'react'
+import { useRouter } from 'next/navigation'
 import { FormActions, Modal } from '@/components/dashboard/Modal'
 import type { EmployeeSchedule } from '@/types'
 import { saveShifts } from './actions'
@@ -21,6 +22,7 @@ export function ShiftEditor({ employeeId, employeeName, schedules, canEdit }: {
   schedules: Shift[]
   canEdit: boolean
 }) {
+  const router = useRouter()
   const [draft, setDraft] = useState<Shift[] | null>(null)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
@@ -70,6 +72,7 @@ export function ShiftEditor({ employeeId, employeeName, schedules, canEdit }: {
       }
       setSaved(true)
       setDraft(null)
+      router.refresh()
     } catch {
       setError('تعذر الاتصال. حاول الحفظ مرة أخرى.')
     } finally {

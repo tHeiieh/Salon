@@ -163,6 +163,9 @@ export async function POST(req: NextRequest) {
         )
         if (available) { employeeId = emp.id; break }
       }
+      if (!employeeId) {
+        return NextResponse.json({ error: 'لا توجد أخصائية متاحة في هذا الوقت' }, { status: 409 })
+      }
     } else {
       // Verify slot availability for chosen employee
       const available = await checkSlotAvailability(
