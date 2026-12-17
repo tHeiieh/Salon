@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from 'react'
 import { AlertTriangle, ClipboardCheck, LockKeyhole, Plus, Receipt, Trash2 } from 'lucide-react'
 import { Modal } from '@/components/dashboard/Modal'
-import { formatCurrency } from '@/lib/utils'
+import { calculateVAT, formatCurrency, VAT_RATE } from '@/lib/utils'
 import { lockStocktake, processStockPaymentBill, saveStockCount, saveStockItem, unlockStocktake } from './actions'
 import type { StockItem } from './stock'
 import styles from '../operations.module.css'
@@ -28,13 +28,16 @@ function isLow(item: StockItem) {
   return item.alert_threshold !== null && quantityOf(item) > 0 && quantityOf(item) <= Number(item.alert_threshold)
 }
 
+type BillRow = { mode: 'existing' | 'new'; id: string; name: string; price: string; quantity: string; unit: string }
+const EMPTY_BILL_ROW = (): BillRow => ({ mode: 'existing', id: '', name: '', price: '', quantity: '1', unit: 'قطعة' })
+
 export function StockClient({ items: initial, loadFailed }: { items: StockItem[]; loadFailed: boolean }) {
   const [items, setItems] = useState(initial)
   const [form, setForm] = useState(EMPTY_FORM)
   const [formId, setFormId] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [billOpen, setBillOpen] = useState(false)
-  const [billRows, setBillRows] = useState<Array<{ id: string; quantity: string }>>([])
+  const [billRows, setBillRows] = useState<BillRow[]>([])
   const [billError, setBillError] = useState<string | null>(null)
   const [billLoading, setBillLoading] = useState(false)
   const [error, setError] = useState('')
@@ -159,40 +162,69 @@ export function StockClient({ items: initial, loadFailed }: { items: StockItem[]
 
   function openBill() {
     const firstAvailable = items.find(i => quantityOf(i) > 0) ?? items[0]
-    setBillRows(firstAvailable ? [{ id: firstAvailable.id, quantity: '1' }] : [])
+    const firstRow = EMPTY_BILL_ROW()
+    if (firstAvailable) firstRow.id = firstAvailable.id
+    setBillRows(firstAvailable ? [firstRow] : [])
     setBillError(null)
     setBillOpen(true)
+  }
+
+  function addBillRow(mode: BillRow['mode']) {
+    const row = EMPTY_BILL_ROW()
+    row.mode = mode
+    if (mode === 'existing' && items[0]) row.id = items[0].id
+    setBillRows(previous => [...previous, row])
+  }
+
+  function updateBillRow(index: number, patch: Partial<BillRow>) {
+    setBillRows(previous => previous.map((row, i) => i === index ? { ...row, ...patch } : row))
+  }
+
+  function billUnitPrice(row: BillRow) {
+    return row.mode === 'new'
+      ? Number(row.price) || 0
+      : Number(items.find(item => item.id === row.id)?.value ?? 0)
   }
 
   async function submitBill(e: FormEvent) {
     e.preventDefault()
     setBillError(null)
-    const aggregated = new Map<string, number>()
+    const payload: Array<{ id?: string; name?: string; price?: number; quantity: number; unit?: string }> = []
     for (const row of billRows) {
       const qty = Number(row.quantity)
-      if (!row.id || !Number.isFinite(qty) || qty <= 0) {
+      if (!Number.isFinite(qty) || qty <= 0) {
         setBillError('أدخل كمية صحيحة أكبر من صفر لكل منتج.')
         return
       }
-      aggregated.set(row.id, (aggregated.get(row.id) ?? 0) + qty)
+      if (row.mode === 'new') {
+        const price = Number(row.price)
+        if (!row.name.trim() || !Number.isFinite(price) || price <= 0) {
+          setBillError('أدخل اسم المنتج الجديد وسعره قبل الضريبة.')
+          return
+        }
+        payload.push({ name: row.name.trim(), price, quantity: qty, unit: row.unit.trim() || 'قطعة' })
+      } else {
+        if (!row.id) {
+          setBillError('اختر منتجاً من المخزون لكل سطر.')
+          return
+        }
+        payload.push({ id: row.id, quantity: qty })
+      }
     }
-    if (aggregated.size === 0) {
+    if (payload.length === 0) {
       setBillError('أضف منتجاً واحداً على الأقل.')
       return
     }
     setBillLoading(true)
     try {
-      const result = await processStockPaymentBill({
-        items: Array.from(aggregated.entries()).map(([id, quantity]) => ({ id, quantity })),
-      })
+      const result = await processStockPaymentBill({ items: payload })
       if ('error' in result) {
         setBillError(result.error)
         return
       }
-      for (const updated of result.updatedItems) {
-        replaceItem(updated)
-      }
+      for (const updated of result.updatedItems) replaceItem(updated)
       setBillOpen(false)
+      setNotice(`تم تسجيل الفاتورة وإضافة المصروف بقيمة ${formatCurrency(result.totals.totalAmount)}.`)
     } catch {
       setBillError('تعذّر إتمام الفاتورة. حاول مرة أخرى.')
     } finally {
@@ -200,11 +232,11 @@ export function StockClient({ items: initial, loadFailed }: { items: StockItem[]
     }
   }
 
-  const billTotal = billRows.reduce((sum, row) => {
-    const item = items.find(i => i.id === row.id)
-    const qty = Number(row.quantity) || 0
-    return sum + (item ? Number(item.value ?? 0) * qty : 0)
+  const billBeforeTax = billRows.reduce((sum, row) => {
+    return sum + billUnitPrice(row) * (Number(row.quantity) || 0)
   }, 0)
+  const billVat = calculateVAT(billBeforeTax)
+  const billTotal = Math.round((billBeforeTax + billVat) * 100) / 100
 
   function statusMessage(id: string) {
     const status = rowStatus[id]
@@ -350,72 +382,70 @@ export function StockClient({ items: initial, loadFailed }: { items: StockItem[]
       {billOpen && (
         <Modal title="فاتورة دفع" onClose={() => { if (!billLoading) setBillOpen(false) }}>
           <form className={styles.form} onSubmit={submitBill} aria-busy={billLoading}>
-            {billRows.map((row, idx) => (
-              <div key={idx} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                <select
-                  className={styles.field}
-                  value={row.id}
-                  onChange={e => {
-                    const next = [...billRows]
-                    next[idx] = { ...next[idx], id: e.target.value }
-                    setBillRows(next)
-                  }}
-                  disabled={billLoading}
-                  style={{ flex: 2 }}
-                >
-                  {items.map(it => (
-                    <option key={it.id} value={it.id}>
-                      {it.name} (المتوفر: {formatQuantity.format(quantityOf(it))} {it.unit}) - {formatCurrency(Number(it.value ?? 0))}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  className={styles.field}
-                  type="number"
-                  min="0.01"
-                  step="any"
-                  value={row.quantity}
-                  onChange={e => {
-                    const next = [...billRows]
-                    next[idx] = { ...next[idx], quantity: e.target.value }
-                    setBillRows(next)
-                  }}
-                  disabled={billLoading}
-                  style={{ flex: 1 }}
-                  placeholder="الكمية"
-                />
-                {billRows.length > 1 && (
-                  <button
-                    type="button"
-                    className={styles.secondary}
-                    onClick={() => setBillRows(billRows.filter((_, i) => i !== idx))}
-                    disabled={billLoading}
-                    aria-label="حذف"
-                  >
-                    <Trash2 size={15} />
-                  </button>
-                )}
-              </div>
-            ))}
-            <button
-              type="button"
-              className={styles.secondary}
-              onClick={() => {
-                const first = items[0]
-                if (first) setBillRows([...billRows, { id: first.id, quantity: '1' }])
-              }}
-              disabled={billLoading || items.length === 0}
-            >
-              <Plus size={15} aria-hidden="true" />إضافة منتج للفاتورة
-            </button>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, paddingTop: 8 }}>
-              <span>الإجمالي</span>
-              <span>{formatCurrency(billTotal)}</span>
+            {billRows.map((row, idx) => {
+              const unitPrice = billUnitPrice(row)
+              const lineTotal = Math.round(unitPrice * (Number(row.quantity) || 0) * 100) / 100
+              return (
+                <div key={idx} className={styles.billRow}>
+                  {row.mode === 'new' ? (
+                    <div className={styles.billProduct}>
+                      <input className={styles.field} value={row.name} maxLength={160} disabled={billLoading}
+                        onChange={event => updateBillRow(idx, { name: event.target.value })}
+                        placeholder="اسم المنتج الجديد" aria-label="اسم المنتج الجديد" />
+                      <span className={styles.billPill}>سعر جديد</span>
+                    </div>
+                  ) : (
+                    <div className={styles.billProduct}>
+                      <select className={styles.field} value={row.id} disabled={billLoading}
+                        onChange={event => updateBillRow(idx, { id: event.target.value })} aria-label="المنتج">
+                        {items.map(item => (
+                          <option key={item.id} value={item.id}>
+                            {item.name} (المتوفر: {formatQuantity.format(quantityOf(item))} {item.unit})
+                          </option>
+                        ))}
+                      </select>
+                      <span className={styles.billPill}>{formatCurrency(unitPrice)}</span>
+                    </div>
+                  )}
+                  {row.mode === 'new' && (
+                    <div className={styles.formPair}>
+                      <label>السعر قبل الضريبة<input className={styles.field} type="number" inputMode="decimal" min="0.01" step="any"
+                        value={row.price} onChange={event => updateBillRow(idx, { price: event.target.value })}
+                        disabled={billLoading} placeholder="100" /></label>
+                      <label>الوحدة<input className={styles.field} value={row.unit} maxLength={30}
+                        onChange={event => updateBillRow(idx, { unit: event.target.value })} disabled={billLoading} /></label>
+                    </div>
+                  )}
+                  <div className={styles.billRowFooter}>
+                    <label>الكمية<input className={styles.field} type="number" min="0.01" step="any" value={row.quantity}
+                      onChange={event => updateBillRow(idx, { quantity: event.target.value })} disabled={billLoading} /></label>
+                    <span className={styles.muted}>{formatCurrency(lineTotal)}</span>
+                    {billRows.length > 1 && (
+                      <button type="button" className={styles.secondary}
+                        onClick={() => setBillRows(previous => previous.filter((_, i) => i !== idx))}
+                        disabled={billLoading} aria-label="حذف السطر"><Trash2 size={15} /></button>
+                    )}
+                  </div>
+                </div>
+              )
+            })}
+            <div className={styles.controls}>
+              <button type="button" className={styles.secondary} onClick={() => addBillRow('existing')}
+                disabled={billLoading || items.length === 0}><Plus size={15} aria-hidden="true" />إضافة منتج من المخزون</button>
+              <button type="button" className={styles.secondary} onClick={() => addBillRow('new')}
+                disabled={billLoading}><Plus size={15} aria-hidden="true" />إضافة منتج جديد</button>
+            </div>
+            <div className={styles.billSummary}>
+              <div><span>نوع المصروف</span><strong>مشتريات (Purchases)</strong></div>
+              <div><span>ضريبة قابلة للخصم</span><strong>TRUE</strong></div>
+              <div><span>المبلغ قبل الضريبة</span><strong>{formatCurrency(billBeforeTax)}</strong></div>
+              <div><span>ضريبة القيمة المضافة ({Math.round(VAT_RATE * 100)}%)</span><strong>{formatCurrency(billVat)}</strong></div>
+              <div><span>الإجمالي شامل الضريبة</span><strong>{formatCurrency(billTotal)}</strong></div>
             </div>
             {billError && <p role="alert" className={styles.error}>{billError}</p>}
             <div className={styles.formButtons}>
               <button className={styles.primary} type="submit" disabled={billLoading}>
-                <Receipt size={15} aria-hidden="true" />{billLoading ? 'جارٍ الحفظ…' : 'تأكيد الدفع وتحديث المخزون'}
+                <Receipt size={15} aria-hidden="true" />{billLoading ? 'جارٍ الحفظ…' : 'تأكيد الدفع وتحديث المخزون وتسجيل المصروف'}
               </button>
               <button className={styles.secondary} type="button" onClick={() => setBillOpen(false)} disabled={billLoading}>إلغاء</button>
             </div>
