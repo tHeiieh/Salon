@@ -256,7 +256,7 @@ export function StockClient({ items: initial, loadFailed }: { items: StockItem[]
         <div><p className={styles.eyebrow}>STOCK</p><h1>المخزون</h1></div>
         <div className={styles.controls}>
           <button type="button" className={styles.secondary} onClick={openBill} disabled={loadFailed || items.length === 0}>
-            <Receipt size={16} aria-hidden="true" />فاتورة دفع
+            <Receipt size={16} aria-hidden="true" />فاتورة مشتريات
           </button>
           <button type="button" className={styles.secondary} onClick={() => countMode ? void closeStocktake() : openPinPrompt()} disabled={loadFailed}>
             <ClipboardCheck size={16} aria-hidden="true" />{countMode ? 'العودة للمخزون' : 'جرد المخزون'}
@@ -366,7 +366,6 @@ export function StockClient({ items: initial, loadFailed }: { items: StockItem[]
             ))}
             <div className={styles.billSummary}>
               <div><span>نوع المصروف (Expense Type)</span><strong>مشتريات (Purchases)</strong></div>
-              <div><span>ضريبة قابلة للخصم (Tax-deductible)</span><strong>TRUE</strong></div>
               <div><span>المبلغ قبل الضريبة (Amount before tax)</span><strong>{formatCurrency(productBeforeTax)}</strong></div>
               <div><span>ضريبة القيمة المضافة (VAT {Math.round(VAT_RATE * 100)}%)</span><strong>{formatCurrency(productVat)}</strong></div>
               <div><span>سعر الوحدة شامل الضريبة</span><strong>{formatCurrency(productUnitWithVat)}</strong></div>
@@ -394,7 +393,7 @@ export function StockClient({ items: initial, loadFailed }: { items: StockItem[]
         </Modal>
       )}
       {billOpen && (
-        <Modal title="فاتورة دفع" onClose={() => { if (!billLoading) setBillOpen(false) }}>
+        <Modal title="فاتورة مشتريات" onClose={() => { if (!billLoading) setBillOpen(false) }}>
           <form className={styles.form} onSubmit={submitBill} aria-busy={billLoading}>
             {billRows.map((row, idx) => {
               const unitPrice = billUnitPrice(row)
@@ -451,7 +450,6 @@ export function StockClient({ items: initial, loadFailed }: { items: StockItem[]
             </div>
             <div className={styles.billSummary}>
               <div><span>نوع المصروف</span><strong>مشتريات (Purchases)</strong></div>
-              <div><span>ضريبة قابلة للخصم</span><strong>TRUE</strong></div>
               <div><span>المبلغ قبل الضريبة</span><strong>{formatCurrency(billBeforeTax)}</strong></div>
               <div><span>ضريبة القيمة المضافة ({Math.round(VAT_RATE * 100)}%)</span><strong>{formatCurrency(billVat)}</strong></div>
               <div><span>الإجمالي شامل الضريبة</span><strong>{formatCurrency(billTotal)}</strong></div>
@@ -459,7 +457,7 @@ export function StockClient({ items: initial, loadFailed }: { items: StockItem[]
             {billError && <p role="alert" className={styles.error}>{billError}</p>}
             <div className={styles.formButtons}>
               <button className={styles.primary} type="submit" disabled={billLoading}>
-                <Receipt size={15} aria-hidden="true" />{billLoading ? 'جارٍ الحفظ…' : 'تأكيد الدفع وتحديث المخزون وتسجيل المصروف'}
+                <Receipt size={15} aria-hidden="true" />{billLoading ? 'جارٍ الحفظ…' : 'تأكيد الفاتورة وتحديث المخزون وتسجيل المصروف'}
               </button>
               <button className={styles.secondary} type="button" onClick={() => setBillOpen(false)} disabled={billLoading}>إلغاء</button>
             </div>
