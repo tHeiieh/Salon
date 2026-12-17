@@ -15,12 +15,12 @@ interface SalovixUser {
   createdAt: string
 }
 
-function getSignupErrorMessage(code: string | undefined, message: string) {
+function getSignupErrorMessage(code: string | undefined, message: string, status?: number) {
   const normalized = `${code ?? ''} ${message}`.toLowerCase()
   if (/already registered|already exists|user_already_exists/.test(normalized)) {
     return 'هذا البريد مسجل مسبقًا. سجّلي الدخول أو استخدمي بريدًا آخر.'
   }
-  if (/weak_password|password.*(short|length)|at least \d+ characters/.test(normalized)) {
+  if (/weak_password|password.*(short|length|at least)|at least \d+ characters/.test(normalized)) {
     return 'كلمة المرور قصيرة جدًا. اختاري كلمة مرور أقوى.'
   }
   if (/invalid.*email|email_address_invalid/.test(normalized)) {
@@ -29,10 +29,17 @@ function getSignupErrorMessage(code: string | undefined, message: string) {
   if (/signup_disabled|signups not allowed/.test(normalized)) {
     return 'إنشاء الحسابات متوقف حاليًا. تواصلي مع إدارة الصالون.'
   }
-  if (/database error|unexpected_failure|500/.test(normalized)) {
-    return 'تعذّر تهيئة الحساب في النظام. أبلغي إدارة الصالون بهذه المشكلة.'
+  if (/rate.?limit|too many requests|over_email_send_rate_limit/.test(normalized) || status === 429) {
+    return 'تم تجاوز عدد محاولات التسجيل أو رسائل التحقق. انتظري قليلًا ثم حاولي مرة أخرى.'
   }
-  return 'تعذّر إنشاء الحساب. تحققي من البريد وكلمة المرور وحاولي مرة أخرى.'
+  if (/email_provider_disabled|smtp|mail service/.test(normalized)) {
+    return 'إعداد إرسال البريد في Supabase غير مكتمل. تحققي من إعدادات Authentication والبريد.'
+  }
+  if (/database error|unexpected_failure|500|trigger|user_profiles/.test(normalized)) {
+    return 'تعذّر حفظ الحساب في قاعدة البيانات. تحققي من سجل Auth ومن trigger إنشاء user_profiles في Supabase.'
+  }
+  const diagnostic = code || (status ? `HTTP ${status}` : 'غير متاح')
+  return `تعذّر إنشاء الحساب. رمز الخطأ: ${diagnostic}. تحققي من إعدادات Authentication في Supabase.`
 }
 
 function toSalovixUser(user: AuthUser): SalovixUser {
@@ -107,11 +114,14 @@ export default function SalovixPage() {
           })
       if (result.error) {
         if (authModal === 'signup') {
-          console.error('Customer signup failed', result.error.code)
+          console.error('Customer signup failed', {
+            code: result.error.code,
+            status: result.error.status,
+          })
         }
         setAuthError(authModal === 'signin'
           ? 'بيانات الدخول غير صحيحة'
-          : getSignupErrorMessage(result.error.code, result.error.message))
+          : getSignupErrorMessage(result.error.code, result.error.message, result.error.status))
         return
       }
 
