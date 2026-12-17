@@ -35,7 +35,7 @@ async function insertPurchaseExpense(
       payment_status: 'paid',
       payment_method: 'cash',
       notes: writeExpenseDetails({
-        item: `${lineItems.join('، ')} | ضريبة قابلة للخصم: نعم | قبل الضريبة: ${totals.amountBeforeTax} | ضريبة القيمة المضافة: ${totals.taxAmount} | الإجمالي: ${totals.totalAmount}`,
+        item: 'فاتورة مشتريات',
         recipientType: 'مورد',
         recipientName: 'فاتورة مورد',
         taxDeductible: true,
