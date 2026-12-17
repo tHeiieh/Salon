@@ -11,6 +11,45 @@ import { clearStocktakeSession, isStocktakeUnlocked, unlockStocktakeSession } fr
 const money = (value: number) => Math.round(value * 100) / 100
 const quantityOf = (item: StockItem) => Number(item.quantity ?? 0)
 
+type PurchaseTotals = { amountBeforeTax: number; taxAmount: number; totalAmount: number }
+
+async function insertPurchaseExpense(
+  admin: Awaited<ReturnType<typeof getSalonDashboardContext>>['admin'],
+  tenantId: string,
+  lineItems: string[],
+  totals: PurchaseTotals,
+): Promise<{ expense: Expense } | { error: string }> {
+  const expenseId = crypto.randomUUID()
+  const { data, error } = await admin
+    .from('expenses')
+    .insert({
+      id: expenseId,
+      tenant_id: tenantId,
+      reference_number: `PUR-${expenseId.replaceAll('-', '').slice(0, 12).toUpperCase()}`,
+      expense_type: 'مشتريات',
+      amount_before_tax: totals.amountBeforeTax,
+      tax_amount: totals.taxAmount,
+      total_amount: totals.totalAmount,
+      due_date: null,
+      status: 'submitted',
+      payment_status: 'paid',
+      payment_method: 'cash',
+      notes: writeExpenseDetails({
+        item: `${lineItems.join('، ')} | ضريبة قابلة للخصم: نعم | قبل الضريبة: ${totals.amountBeforeTax} | ضريبة القيمة المضافة: ${totals.taxAmount} | الإجمالي: ${totals.totalAmount}`,
+        recipientType: 'مورد',
+        recipientName: 'فاتورة مورد',
+        taxDeductible: true,
+        amountBeforeTax: totals.amountBeforeTax,
+        taxAmount: totals.taxAmount,
+      }),
+    })
+    .select('*')
+    .single()
+
+  if (error || !data) return { error: error?.message ?? 'تعذّر حفظ المصروف.' }
+  return { expense: data as Expense }
+}
+
 const quantity = z.number().min(0).max(1_000_000_000)
 const productSchema = z.object({
   id: z.uuid(),
@@ -27,24 +66,42 @@ const countSchema = z.object({
   counted: quantity,
 })
 
-export async function saveStockItem(input: unknown): Promise<{ item: StockItem } | { error: string }> {
+export async function saveStockItem(input: unknown): Promise<{
+  item: StockItem
+  expense?: Expense
+  totals: PurchaseTotals
+} | { error: string }> {
   const { tenantId, admin } = await getSalonDashboardContext()
   const parsed = productSchema.safeParse(input)
   if (!parsed.success) return { error: 'راجع اسم المنتج والوحدة والأرقام المدخلة.' }
   const { id, name, category, quantity, unit, value, alertThreshold } = parsed.data
+  const amountBeforeTax = money(value * quantity)
+  const taxAmount = calculateVAT(amountBeforeTax)
+  const totals: PurchaseTotals = {
+    amountBeforeTax,
+    taxAmount,
+    totalAmount: money(amountBeforeTax + taxAmount),
+  }
+
   const { data, error } = await admin.from('stock_items').insert({
     id, tenant_id: tenantId, name, category: category || null, quantity, unit, value,
     alert_threshold: alertThreshold, is_active: true,
   }).select('*').single()
   if (!error && data) {
+    const expenseResult = await insertPurchaseExpense(admin, tenantId, [`${name} × ${quantity}`], totals)
+    if ('error' in expenseResult) {
+      console.error('Product purchase expense save failed', expenseResult.error)
+      return { error: 'تم حفظ المنتج، لكن تعذّر تسجيل المصروف. راجع المصروفات وحاول مرة أخرى.' }
+    }
     revalidatePath('/dashboard/stock')
-    return { item: data as StockItem }
+    revalidatePath('/dashboard/expenses')
+    return { item: data as StockItem, expense: expenseResult.expense, totals }
   }
   if (error?.code === '23505') {
     const { data: existing } = await admin.from('stock_items').select('*').eq('tenant_id', tenantId).eq('id', id).maybeSingle()
     if (existing) {
       revalidatePath('/dashboard/stock')
-      return { item: existing as StockItem }
+      return { item: existing as StockItem, totals }
     }
   }
   console.error('Stock item save failed', error?.code)
@@ -173,44 +230,18 @@ export async function processStockPaymentBill(
   }
 
   const taxAmount = calculateVAT(amountBeforeTax)
-  const totalAmount = money(amountBeforeTax + taxAmount)
-  const expenseId = crypto.randomUUID()
-  const { data: expense, error: expenseError } = await admin
-    .from('expenses')
-    .insert({
-      id: expenseId,
-      tenant_id: tenantId,
-      reference_number: `PUR-${expenseId.replaceAll('-', '').slice(0, 12).toUpperCase()}`,
-      expense_type: 'مشتريات',
-      amount_before_tax: amountBeforeTax,
-      tax_amount: taxAmount,
-      total_amount: totalAmount,
-      due_date: null,
-      status: 'submitted',
-      payment_status: 'paid',
-      payment_method: 'cash',
-      notes: writeExpenseDetails({
-        item: `${lineItems.join('، ')} | ضريبة قابلة للخصم: نعم | قبل الضريبة: ${amountBeforeTax} | ضريبة القيمة المضافة: ${taxAmount} | الإجمالي: ${totalAmount}`,
-        recipientType: 'مورد',
-        recipientName: 'فاتورة مورد',
-        taxDeductible: true,
-        amountBeforeTax,
-        taxAmount,
-      }),
-    })
-    .select('*')
-    .single()
-
-  if (expenseError || !expense) {
-    console.error('Purchase expense save failed', expenseError?.code)
+  const totals: PurchaseTotals = {
+    amountBeforeTax,
+    taxAmount,
+    totalAmount: money(amountBeforeTax + taxAmount),
+  }
+  const expenseResult = await insertPurchaseExpense(admin, tenantId, lineItems, totals)
+  if ('error' in expenseResult) {
+    console.error('Purchase expense save failed', expenseResult.error)
     return { error: 'تم تحديث المخزون، لكن تعذّر حفظ المصروف. راجع المصروفات وحاول مرة أخرى.' }
   }
 
   revalidatePath('/dashboard/stock')
   revalidatePath('/dashboard/expenses')
-  return {
-    updatedItems,
-    expense: expense as Expense,
-    totals: { amountBeforeTax, taxAmount, totalAmount },
-  }
+  return { updatedItems, expense: expenseResult.expense, totals }
 }

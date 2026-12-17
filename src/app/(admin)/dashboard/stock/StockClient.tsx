@@ -13,7 +13,7 @@ const CATEGORIES = ['العناية بالشعر', 'المكياج', 'الأظا
 const UNITS = ['قطعة', 'عبوة', 'علبة', 'زجاجة', 'كرتون', 'طقم', 'كيس', 'زوج', 'لتر', 'مل', 'كجم', 'جرام']
 const QUANTITY_FIELDS = [
   { key: 'quantity', label: 'الكمية' },
-  { key: 'value', label: 'سعر المنتج (ر.س)' },
+  { key: 'value', label: 'سعر المنتج قبل الضريبة (ر.س)' },
   { key: 'alertThreshold', label: 'حد تنبيه انخفاض المخزون' },
 ] as const
 const formatQuantity = new Intl.NumberFormat('ar-SA', { maximumFractionDigits: 6 })
@@ -93,7 +93,7 @@ export function StockClient({ items: initial, loadFailed }: { items: StockItem[]
       setItems(previous => [...previous.filter(item => item.id !== result.item.id), result.item]
         .sort((a, b) => a.name.localeCompare(b.name, 'ar')))
       setFormId(null)
-      setNotice('تم حفظ المنتج.')
+      setNotice(`تم حفظ المنتج وتسجيل مصروف بقيمة ${formatCurrency(result.totals.totalAmount)}.`)
     } catch {
       setError('تعذّر الاتصال لحفظ المنتج. حاول مرة أخرى.')
     } finally {
@@ -238,6 +238,12 @@ export function StockClient({ items: initial, loadFailed }: { items: StockItem[]
   const billVat = calculateVAT(billBeforeTax)
   const billTotal = Math.round((billBeforeTax + billVat) * 100) / 100
 
+  const productUnitPrice = Number(form.value) || 0
+  const productBeforeTax = Math.round(productUnitPrice * (Number(form.quantity) || 0) * 100) / 100
+  const productVat = calculateVAT(productBeforeTax)
+  const productTotal = Math.round((productBeforeTax + productVat) * 100) / 100
+  const productUnitWithVat = Math.round(productUnitPrice * (1 + VAT_RATE) * 100) / 100
+
   function statusMessage(id: string) {
     const status = rowStatus[id]
     if (!status) return null
@@ -358,6 +364,14 @@ export function StockClient({ items: initial, loadFailed }: { items: StockItem[]
                   onChange={event => setForm({ ...form, [field.key]: event.target.value })} />
               </label>
             ))}
+            <div className={styles.billSummary}>
+              <div><span>نوع المصروف (Expense Type)</span><strong>مشتريات (Purchases)</strong></div>
+              <div><span>ضريبة قابلة للخصم (Tax-deductible)</span><strong>TRUE</strong></div>
+              <div><span>المبلغ قبل الضريبة (Amount before tax)</span><strong>{formatCurrency(productBeforeTax)}</strong></div>
+              <div><span>ضريبة القيمة المضافة (VAT {Math.round(VAT_RATE * 100)}%)</span><strong>{formatCurrency(productVat)}</strong></div>
+              <div><span>سعر الوحدة شامل الضريبة</span><strong>{formatCurrency(productUnitWithVat)}</strong></div>
+              <div><span>الإجمالي شامل الضريبة (Total incl. tax)</span><strong>{formatCurrency(productTotal)}</strong></div>
+            </div>
             {error && <p role="alert" className={styles.error}>{error}</p>}
             <div className={styles.formButtons}>
               <button type="submit" className={styles.primary} disabled={loading}>{loading ? 'جارٍ الحفظ…' : 'حفظ'}</button>
