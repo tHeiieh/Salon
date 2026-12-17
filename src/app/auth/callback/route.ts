@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createClient as createAdminClient } from '@supabase/supabase-js'
+import { isMissingSalovixProfilesTable } from '@/lib/salovix-auth'
 
 export async function GET(request: NextRequest) {
   const supabase = await createClient()
@@ -18,11 +19,15 @@ export async function GET(request: NextRequest) {
     process.env.SUPABASE_SERVICE_ROLE_KEY!,
     { auth: { persistSession: false } }
   )
-  const { data: profile } = await admin
-    .from('user_profiles')
+  const { data: salovixProfile, error: salovixProfileError } = await admin
+    .from('salovix_profiles')
     .select('role')
-    .eq('id', user.id)
-    .single()
+    .eq('user_id', user.id)
+    .maybeSingle()
+  if (salovixProfileError && !isMissingSalovixProfilesTable(salovixProfileError)) {
+    console.error('SALOVIX auth callback role lookup failed', salovixProfileError.code)
+    return NextResponse.redirect(new URL('/salovix/manager/login?error=role_check', request.nextUrl.origin))
+  }
 
   const base = process.env.NEXT_PUBLIC_APP_URL || request.nextUrl.origin
   const audience = request.nextUrl.searchParams.get('audience')
@@ -33,6 +38,34 @@ export async function GET(request: NextRequest) {
     new URL(nextPath, base).origin === new URL(base).origin
     ? nextPath
     : null
+
+  if (audience === 'salovix_manager') {
+    if (salovixProfile?.role !== 'manager') {
+      await supabase.auth.signOut()
+      return NextResponse.redirect(new URL('/salovix/manager/login?error=not_manager', base))
+    }
+    return NextResponse.redirect(new URL('/salovix/dashboard', base))
+  }
+
+  if (audience === 'salovix_customer') {
+    let isSalovixCustomer = salovixProfile?.role === 'customer'
+    if (isMissingSalovixProfilesTable(salovixProfileError)) {
+      const { data: legacyProfile } = await admin.from('user_profiles')
+        .select('role').eq('id', user.id).maybeSingle()
+      isSalovixCustomer = legacyProfile?.role === 'customer'
+    }
+    if (!isSalovixCustomer) {
+      await supabase.auth.signOut()
+      return NextResponse.redirect(new URL('/salovix?error=not_customer', base))
+    }
+    return NextResponse.redirect(new URL(safeNextPath || '/salovix', base))
+  }
+
+  const { data: profile } = await admin
+    .from('user_profiles')
+    .select('role')
+    .eq('id', user.id)
+    .single()
 
   if (!profile) {
     await supabase.auth.signOut()

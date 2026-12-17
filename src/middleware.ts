@@ -1,5 +1,7 @@
 import { type NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
+import { createClient as createAdminClient } from '@supabase/supabase-js'
+import { isMissingSalovixProfilesTable } from '@/lib/salovix-auth'
 
 const BASE_DOMAIN = process.env.NEXT_PUBLIC_BASE_DOMAIN || 'localhost:3000'
 
@@ -51,10 +53,36 @@ export async function middleware(request: NextRequest) {
     supabaseResponse.headers.set('x-tenant-slug', tenantSlug)
   }
 
-  // Protect admin routes
-  if (pathname.startsWith('/dashboard') || pathname.startsWith('/salovix/dashboard')) {
+  const isSalovixDashboard = pathname.startsWith('/salovix/dashboard')
+  const isSalonDashboard = pathname.startsWith('/dashboard')
+
+  if (isSalovixDashboard || isSalonDashboard) {
     if (!user) {
-      return NextResponse.redirect(new URL('/auth/login', request.url))
+      const loginPath = isSalovixDashboard ? '/salovix/manager/login' : '/auth/login'
+      return NextResponse.redirect(new URL(loginPath, request.url))
+    }
+
+    const admin = createAdminClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.SUPABASE_SERVICE_ROLE_KEY!,
+      { auth: { persistSession: false } },
+    )
+    const { data: salovixProfile, error } = await admin.from('salovix_profiles')
+      .select('role').eq('user_id', user.id).maybeSingle()
+    if (error && !isMissingSalovixProfilesTable(error)) {
+      console.error('Dashboard SALOVIX access check failed', error.code)
+      const loginPath = isSalovixDashboard ? '/salovix/manager/login' : '/auth/login'
+      return NextResponse.redirect(new URL(loginPath, request.url))
+    }
+
+    if (isSalovixDashboard && salovixProfile?.role !== 'manager') {
+      return NextResponse.redirect(new URL('/salovix/manager/login?error=not_manager', request.url))
+    }
+    if (isSalonDashboard && salovixProfile?.role === 'customer') {
+      return NextResponse.redirect(new URL('/salovix', request.url))
+    }
+    if (isSalonDashboard && salovixProfile?.role === 'manager') {
+      return NextResponse.redirect(new URL('/salovix/dashboard', request.url))
     }
   }
 

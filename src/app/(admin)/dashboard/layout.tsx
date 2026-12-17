@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { createClient as createAdminClient } from '@supabase/supabase-js'
 import { DashboardShell } from '@/components/dashboard/DashboardShell'
+import { isMissingSalovixProfilesTable } from '@/lib/salovix-auth'
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const supabase = await createClient()
@@ -15,16 +16,39 @@ export default async function DashboardLayout({ children }: { children: React.Re
     { auth: { persistSession: false } }
   )
 
-  const { data: profile } = await admin
-    .from('user_profiles')
-    .select('*, tenants(*)')
-    .eq('id', user.id)
-    .single()
+  const { data: salovixProfile, error: salovixProfileError } = await admin
+    .from('salovix_profiles')
+    .select('user_id, tenant_id, role, name, tenants(*)')
+    .eq('user_id', user.id)
+    .maybeSingle()
+  if (salovixProfileError && !isMissingSalovixProfilesTable(salovixProfileError)) {
+    console.error('Dashboard SALOVIX profile lookup failed', salovixProfileError.code)
+    redirect('/salovix/manager/login')
+  }
+
+  let profile
+  if (salovixProfile?.role === 'manager') {
+    profile = {
+      ...salovixProfile,
+      id: salovixProfile.user_id,
+      role: 'salovix_manager',
+      name_ar: salovixProfile.name,
+      name_en: salovixProfile.name,
+    }
+  } else {
+    if (salovixProfile?.role === 'customer') redirect('/salovix')
+    const { data: salonProfile } = await admin
+      .from('user_profiles')
+      .select('*, tenants(*)')
+      .eq('id', user.id)
+      .maybeSingle()
+    profile = salonProfile
+  }
 
   if (!profile) redirect('/auth/login')
   if (profile.role === 'superadmin') redirect('/admin')
   if (profile.role === 'employee') redirect('/portal')
-  if (!['salon_owner', 'salon_staff'].includes(profile.role)) redirect('/salovix')
+  if (!['salon_owner', 'salon_staff', 'salovix_manager'].includes(profile.role)) redirect('/salovix')
 
   // Fetch tenant profile separately to avoid one-to-one join coercion issues
   const { data: tenantProfiles } = await admin

@@ -84,7 +84,7 @@ export default function SalovixPage() {
         return
       }
       const { role } = await response.json()
-      setCurrentUser(role === 'customer' ? toSalovixUser(user) : null)
+      setCurrentUser(role === 'salovix_customer' || role === 'customer' ? toSalovixUser(user) : null)
     }
 
     supabase.auth.getUser().then(({ data }) => showCustomerSession(data.user))
@@ -110,7 +110,7 @@ export default function SalovixPage() {
         : await supabase.auth.signUp({
             email: authEmail,
             password: authPassword,
-            options: { data: { name: authName.trim(), phone: authPhone.trim() } },
+            options: { data: { name: authName.trim(), phone: authPhone.trim(), account_scope: 'salovix' } },
           })
       if (result.error) {
         if (authModal === 'signup') {
@@ -146,14 +146,14 @@ export default function SalovixPage() {
       }
       const roleResponse = await fetch('/api/auth/role', { cache: 'no-store' })
       const roleResult = roleResponse.ok ? await roleResponse.json() : null
-      if (roleResult?.role !== 'customer') {
+      if (roleResult?.role !== 'salovix_customer' && roleResult?.role !== 'customer') {
         await supabase.auth.signOut()
         setAuthError(roleResponse.ok
-          ? 'هذا حساب إدارة. استخدمي حساب عميلة لتسجيل الدخول أو متابعة الحجز.'
+          ? 'هذا الحساب غير مسجل كعميلة في SALOVIX.'
           : 'تعذّر التحقق من صلاحية الحساب. حاولي مرة أخرى.')
         return
       }
-      router.push('/auth/callback?audience=customer&next=%2Fsalovix')
+      router.push('/auth/callback?audience=salovix_customer&next=%2Fsalovix')
       return
     } catch {
       await createClient().auth.signOut()

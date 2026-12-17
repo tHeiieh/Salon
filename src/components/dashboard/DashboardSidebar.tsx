@@ -50,7 +50,7 @@ export function DashboardSidebar({ userProfile, mobileOpen, onClose }: Props) {
 
   async function handleSignOut() {
     await createClient().auth.signOut()
-    router.replace('/auth/login')
+    router.replace(pathname.startsWith('/salovix/dashboard') ? '/salovix/manager/login' : '/auth/login')
   }
 
   return (
