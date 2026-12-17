@@ -24,7 +24,15 @@ export type Expense = {
   created_at: string | null
 }
 
-type ExpenseDetails = { item: string; recipientType: RecipientType | ''; recipientName: string; staffId?: string }
+type ExpenseDetails = {
+  item: string
+  recipientType: RecipientType | ''
+  recipientName: string
+  staffId?: string
+  taxDeductible?: boolean
+  amountBeforeTax?: number
+  taxAmount?: number
+}
 
 const DETAILS_PREFIX = 'salon-expense-details:v1:'
 
@@ -47,4 +55,3 @@ export function readExpenseDetails(notes: string | null): ExpenseDetails {
 export function writeExpenseDetails(details: ExpenseDetails) {
   return details.recipientType ? DETAILS_PREFIX + JSON.stringify(details) : details.item || null
 }
-

@@ -3,8 +3,13 @@
 import { z } from 'zod'
 import { revalidatePath } from 'next/cache'
 import { getSalonDashboardContext } from '@/lib/server/getAuthContext'
+import { calculateVAT } from '@/lib/utils'
+import { writeExpenseDetails, type Expense } from '../expenses/expense'
 import type { StockItem } from './stock'
 import { clearStocktakeSession, isStocktakeUnlocked, unlockStocktakeSession } from './stocktake-session'
+
+const money = (value: number) => Math.round(value * 100) / 100
+const quantityOf = (item: StockItem) => Number(item.quantity ?? 0)
 
 const quantity = z.number().min(0).max(1_000_000_000)
 const productSchema = z.object({
@@ -85,8 +90,13 @@ export async function saveStockCount(input: unknown): Promise<{ item: StockItem 
 }
 
 const billItemSchema = z.object({
-  id: z.uuid(),
+  id: z.uuid().optional(),
+  name: z.string().trim().min(1).max(160).optional(),
+  price: z.number().positive().max(1_000_000).optional(),
   quantity: z.number().positive().max(1_000_000),
+  unit: z.string().trim().min(1).max(30).optional(),
+}).refine(item => Boolean(item.id) || (Boolean(item.name) && item.price !== undefined), {
+  message: 'كل سطر يحتاج منتجاً موجوداً أو اسم منتج جديد وسعره.',
 })
 const paymentBillSchema = z.object({
   items: z.array(billItemSchema).min(1),
@@ -94,50 +104,113 @@ const paymentBillSchema = z.object({
 
 export async function processStockPaymentBill(
   input: unknown
-): Promise<{ updatedItems: StockItem[] } | { error: string }> {
+): Promise<{
+  updatedItems: StockItem[]
+  expense: Expense
+  totals: { amountBeforeTax: number; taxAmount: number; totalAmount: number }
+} | { error: string }> {
   const { tenantId, admin } = await getSalonDashboardContext()
   const parsed = paymentBillSchema.safeParse(input)
-  if (!parsed.success) return { error: 'أضف منتجاً واحداً على الأقل بكمية صحيحة.' }
+  if (!parsed.success) return { error: 'أضف منتجاً واحداً على الأقل بكمية وسعر صحيحين.' }
 
-  const requestedIds = parsed.data.items.map(i => i.id)
-  const { data: currentRows, error: readErr } = await admin
-    .from('stock_items')
-    .select('*')
-    .eq('tenant_id', tenantId)
-    .in('id', requestedIds)
-
-  if (readErr || !currentRows) {
-    return { error: 'تعذّر قراءة المخزون الحالي. حاول مرة أخرى.' }
-  }
-
-  const rowMap = new Map(currentRows.map(r => [r.id, r as StockItem]))
-  for (const reqItem of parsed.data.items) {
-    const row = rowMap.get(reqItem.id)
-    if (!row) return { error: 'أحد المنتجات غير موجود في المخزون.' }
-    const available = Number(row.quantity ?? 0)
-    if (available < reqItem.quantity) {
-      return { error: `الكمية المتوفرة من "${row.name}" (${available}) أقل من المطلوب (${reqItem.quantity}).` }
-    }
-  }
-
-  const updatedItems: StockItem[] = []
-  for (const reqItem of parsed.data.items) {
-    const row = rowMap.get(reqItem.id)!
-    const nextQty = Number(row.quantity ?? 0) - reqItem.quantity
-    const { data: updated, error: updateErr } = await admin
+  const requestedIds = parsed.data.items.flatMap(item => item.id ? [item.id] : [])
+  let currentRows: StockItem[] = []
+  if (requestedIds.length > 0) {
+    const { data, error } = await admin
       .from('stock_items')
-      .update({ quantity: nextQty })
+      .select('*')
       .eq('tenant_id', tenantId)
-      .eq('id', reqItem.id)
+      .in('id', requestedIds)
+    if (error || !data) return { error: 'تعذّر قراءة المخزون الحالي. حاول مرة أخرى.' }
+    currentRows = data as StockItem[]
+  }
+
+  const rowMap = new Map(currentRows.map(row => [row.id, row]))
+  const lineItems: string[] = []
+  const updatedItems: StockItem[] = []
+  let amountBeforeTax = 0
+
+  for (const item of parsed.data.items) {
+    if (item.id) {
+      const row = rowMap.get(item.id)
+      if (!row) return { error: 'أحد المنتجات غير موجود في المخزون.' }
+      const unitPrice = Number(row.value ?? 0)
+      amountBeforeTax = money(amountBeforeTax + unitPrice * item.quantity)
+      lineItems.push(`${row.name} × ${item.quantity}`)
+
+      const { data: updated, error: updateErr } = await admin
+        .from('stock_items')
+        .update({ quantity: money(quantityOf(row) + item.quantity) })
+        .eq('tenant_id', tenantId)
+        .eq('id', item.id)
+        .select('*')
+        .single()
+      if (updateErr || !updated) return { error: `تعذّر تحديث كمية "${row.name}".` }
+      updatedItems.push(updated as StockItem)
+      continue
+    }
+
+    const unitPrice = item.price!
+    amountBeforeTax = money(amountBeforeTax + unitPrice * item.quantity)
+    lineItems.push(`${item.name!} × ${item.quantity}`)
+    const { data: created, error: insertErr } = await admin
+      .from('stock_items')
+      .insert({
+        id: crypto.randomUUID(),
+        tenant_id: tenantId,
+        name: item.name!,
+        category: null,
+        quantity: money(item.quantity),
+        unit: item.unit || 'قطعة',
+        value: unitPrice,
+        alert_threshold: null,
+        is_active: true,
+      })
       .select('*')
       .single()
+    if (insertErr || !created) return { error: `تعذّر إضافة المنتج "${item.name!}".` }
+    updatedItems.push(created as StockItem)
+  }
 
-    if (updateErr || !updated) {
-      return { error: `تعذّر تحديث كمية "${row.name}".` }
-    }
-    updatedItems.push(updated as StockItem)
+  const taxAmount = calculateVAT(amountBeforeTax)
+  const totalAmount = money(amountBeforeTax + taxAmount)
+  const expenseId = crypto.randomUUID()
+  const { data: expense, error: expenseError } = await admin
+    .from('expenses')
+    .insert({
+      id: expenseId,
+      tenant_id: tenantId,
+      reference_number: `PUR-${expenseId.replaceAll('-', '').slice(0, 12).toUpperCase()}`,
+      expense_type: 'مشتريات',
+      amount_before_tax: amountBeforeTax,
+      tax_amount: taxAmount,
+      total_amount: totalAmount,
+      due_date: null,
+      status: 'submitted',
+      payment_status: 'paid',
+      payment_method: 'cash',
+      notes: writeExpenseDetails({
+        item: `${lineItems.join('، ')} | ضريبة قابلة للخصم: نعم | قبل الضريبة: ${amountBeforeTax} | ضريبة القيمة المضافة: ${taxAmount} | الإجمالي: ${totalAmount}`,
+        recipientType: 'مورد',
+        recipientName: 'فاتورة مورد',
+        taxDeductible: true,
+        amountBeforeTax,
+        taxAmount,
+      }),
+    })
+    .select('*')
+    .single()
+
+  if (expenseError || !expense) {
+    console.error('Purchase expense save failed', expenseError?.code)
+    return { error: 'تم تحديث المخزون، لكن تعذّر حفظ المصروف. راجع المصروفات وحاول مرة أخرى.' }
   }
 
   revalidatePath('/dashboard/stock')
-  return { updatedItems }
+  revalidatePath('/dashboard/expenses')
+  return {
+    updatedItems,
+    expense: expense as Expense,
+    totals: { amountBeforeTax, taxAmount, totalAmount },
+  }
 }

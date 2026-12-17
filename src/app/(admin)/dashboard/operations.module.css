@@ -52,4 +52,15 @@
 .success { color: #205537; background: #eaf6ec; }
 .countField { min-width: 88px; max-width: 136px; }
 .countIntro { margin: 0; color: #765c50; font-size: 13px; }
+.billRow { display: grid; gap: 8px; padding: 11px; border: 1px solid #eae0d9; border-radius: 8px; background: #fff; }
+.billProduct { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.billProduct :is(select, input) { flex: 1; min-width: 0; }
+.billPill { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; background: #f3e8e1; color: #53372d; font-size: 11px; font-weight: 800; white-space: nowrap; }
+.billRowFooter { display: flex; align-items: end; justify-content: space-between; gap: 8px; }
+.billRowFooter label { flex: 0 0 110px; }
+.billSummary { display: grid; gap: 6px; padding: 12px; border: 1px solid #eae0d9; border-radius: 8px; background: #faf8f5; }
+.billSummary > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; }
+.billSummary span { color: #765c50; }
+.billSummary strong { font-weight: 850; white-space: nowrap; }
+.billSummary > div:last-child { padding-top: 7px; border-top: 1px solid #eae0d9; font-size: 14px; }
 .page :is(button,input,textarea,select):focus-visible { outline: 2px solid #8f5650; outline-offset: 2px; }
