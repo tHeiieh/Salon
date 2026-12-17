@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { ArrowRight, User, LogIn, UserPlus, LogOut } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
@@ -32,6 +33,7 @@ const COLLECTIONS = [
 ]
 
 export default function SalovixPage() {
+  const router = useRouter()
   const [newsletterEmail, setNewsletterEmail] = useState('')
   const [currentUser, setCurrentUser] = useState<SalovixUser | null>(null)
   const [authModal, setAuthModal] = useState<'signin' | 'signup' | null>(null)
@@ -44,9 +46,23 @@ export default function SalovixPage() {
 
   useEffect(() => {
     const supabase = createClient()
-    supabase.auth.getUser().then(({ data }) => setCurrentUser(data.user ? toSalovixUser(data.user) : null))
+    const showCustomerSession = async (user: AuthUser | null) => {
+      if (!user) {
+        setCurrentUser(null)
+        return
+      }
+      const response = await fetch('/api/auth/role', { cache: 'no-store' })
+      if (!response.ok) {
+        setCurrentUser(null)
+        return
+      }
+      const { role } = await response.json()
+      setCurrentUser(role === 'customer' ? toSalovixUser(user) : null)
+    }
+
+    supabase.auth.getUser().then(({ data }) => showCustomerSession(data.user))
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setCurrentUser(session?.user ? toSalovixUser(session.user) : null)
+      void showCustomerSession(session?.user ?? null)
     })
     return () => subscription.unsubscribe()
   }, [])
@@ -57,6 +73,11 @@ export default function SalovixPage() {
     setAuthLoading(true)
     try {
       const supabase = createClient()
+      const { error: signOutError } = await supabase.auth.signOut()
+      if (signOutError) {
+        setAuthError('تعذّر إنهاء الجلسة السابقة. حاولي مرة أخرى.')
+        return
+      }
       const result = authModal === 'signin'
         ? await supabase.auth.signInWithPassword({ email: authEmail, password: authPassword })
         : await supabase.auth.signUp({
@@ -72,13 +93,19 @@ export default function SalovixPage() {
         setAuthError('تحقق من بريدك الإلكتروني لتفعيل الحساب قبل تسجيل الدخول.')
         return
       }
-      if (result.data.user) setCurrentUser(toSalovixUser(result.data.user))
-      setAuthModal(null)
-      setAuthName('')
-      setAuthPhone('')
-      setAuthEmail('')
-      setAuthPassword('')
+      const roleResponse = await fetch('/api/auth/role', { cache: 'no-store' })
+      const roleResult = roleResponse.ok ? await roleResponse.json() : null
+      if (roleResult?.role !== 'customer') {
+        await supabase.auth.signOut()
+        setAuthError(roleResponse.ok
+          ? 'هذا حساب إدارة. استخدمي حساب عميلة لتسجيل الدخول أو متابعة الحجز.'
+          : 'تعذّر التحقق من صلاحية الحساب. حاولي مرة أخرى.')
+        return
+      }
+      router.push('/auth/callback?audience=customer&next=%2Fsalovix')
+      return
     } catch {
+      await createClient().auth.signOut()
       setAuthError('تعذّر الاتصال بالخادم')
     } finally {
       setAuthLoading(false)

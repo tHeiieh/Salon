@@ -24,18 +24,44 @@ export default function LoginPage() {
   const [focused, setFocused] = useState<string | null>(null)
   const router = useRouter()
 
+  async function continueManagementLogin() {
+    try {
+      const response = await fetch('/api/auth/role', { cache: 'no-store' })
+      const result = response.ok ? await response.json() : null
+      const allowedRoles = ['salon_owner', 'salon_staff', 'superadmin', 'employee']
+      if (result && allowedRoles.includes(result.role)) {
+        router.push('/auth/callback?audience=management')
+        return
+      }
+      await createClient().auth.signOut()
+      setError(response.ok
+        ? 'هذا حساب عميل. استخدمي حساب مالكة أو موظفة لإدارة الصالون.'
+        : 'تعذّر التحقق من صلاحية الحساب. حاولي مرة أخرى.')
+    } catch {
+      await createClient().auth.signOut()
+      setError('تعذّر التحقق من صلاحية الحساب. حاولي مرة أخرى.')
+    }
+    setLoading(false)
+  }
+
   async function handlePasswordLogin(e: React.FormEvent) {
     e.preventDefault()
     setLoading(true)
     setError(null)
     const supabase = createClient()
+    const { error: signOutError } = await supabase.auth.signOut()
+    if (signOutError) {
+      setError('تعذّر إنهاء الجلسة السابقة. حاولي مرة أخرى.')
+      setLoading(false)
+      return
+    }
     const { data, error: authError } = await supabase.auth.signInWithPassword({ email, password })
     if (authError) {
       setError('البريد الإلكتروني أو كلمة المرور غير صحيحة')
       setLoading(false)
       return
     }
-    if (data.user) window.location.href = '/auth/callback'
+    if (data.user) await continueManagementLogin()
   }
 
   async function handleSendOtp(e: React.FormEvent) {
@@ -43,6 +69,12 @@ export default function LoginPage() {
     setLoading(true)
     setError(null)
     const supabase = createClient()
+    const { error: signOutError } = await supabase.auth.signOut()
+    if (signOutError) {
+      setError('تعذّر إنهاء الجلسة السابقة. حاولي مرة أخرى.')
+      setLoading(false)
+      return
+    }
     const { error: otpError } = await supabase.auth.signInWithOtp({
       email: otpEmail,
       options: { shouldCreateUser: false },
@@ -73,7 +105,7 @@ export default function LoginPage() {
       setLoading(false)
       return
     }
-    if (data.user) window.location.href = '/auth/callback'
+    if (data.user) await continueManagementLogin()
   }
 
   const inputBase: React.CSSProperties = {
@@ -128,7 +160,7 @@ export default function LoginPage() {
         <div style={{ position: 'relative', zIndex: 1 }}>
           <div style={{ backgroundColor: 'rgba(255,255,255,0.12)', border: '1px solid rgba(255,255,255,0.2)', borderRadius: 16, padding: '16px 20px' }}>
             <p style={{ color: 'rgba(255,255,255,0.9)', fontSize: 13, lineHeight: 1.7, fontStyle: 'italic' }}>
-              "منذ استخدمت صالوني، تضاعفت حجوزاتنا وأصبحت إدارة الفريق أسهل بكثير."
+              &quot;منذ استخدمت صالوني، تضاعفت حجوزاتنا وأصبحت إدارة الفريق أسهل بكثير.&quot;
             </p>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 10 }}>
               <div style={{ width: 32, height: 32, borderRadius: '50%', backgroundColor: 'rgba(255,255,255,0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16 }}>👩</div>
@@ -264,36 +296,6 @@ export default function LoginPage() {
           </div>
         )}
 
-        {/* Demo credentials (password mode only) */}
-        {mode === 'password' && (
-          <>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12, margin: '24px 0' }}>
-              <div style={{ flex: 1, height: 1, backgroundColor: '#f0e8e6' }} />
-              <span style={{ fontSize: 12, color: '#c4a89e', fontWeight: 600 }}>أو</span>
-              <div style={{ flex: 1, height: 1, backgroundColor: '#f0e8e6' }} />
-            </div>
-            <div style={{ backgroundImage: 'linear-gradient(135deg, #fdf8f7, #fdf4f0)', border: '1px solid #f0dbd8', borderRadius: 16, padding: '16px 20px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-                <span style={{ fontSize: 16 }}>🔑</span>
-                <p style={{ fontSize: 13, fontWeight: 800, color: '#3d2820' }}>بيانات الدخول التجريبية</p>
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {[
-                  { label: 'البريد الإلكتروني', value: 'owner@luxe.sa', action: () => setEmail('owner@luxe.sa') },
-                  { label: 'كلمة المرور', value: 'Luxe1234!', action: () => setPassword('Luxe1234!') },
-                ].map(item => (
-                  <div key={item.label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: 'white', borderRadius: 10, padding: '8px 12px', border: '1px solid #f0dbd8' }}>
-                    <span style={{ fontSize: 11, color: '#9a7e78', fontWeight: 600 }}>{item.label}</span>
-                    <button type="button" onClick={item.action} style={{ fontSize: 12, color: '#C2847A', fontWeight: 700, backgroundColor: 'transparent', border: 'none', cursor: 'pointer', fontFamily: 'monospace' }}>
-                      {item.value}
-                    </button>
-                  </div>
-                ))}
-              </div>
-              <p style={{ fontSize: 11, color: '#c4a89e', marginTop: 10, textAlign: 'center' }}>انقري على البيانات لملئها تلقائياً</p>
-            </div>
-          </>
-        )}
       </div>
 
       <style>{`
